@@ -1,0 +1,76 @@
+Local material pack: Ultimate Immersion x2048 v0.9 for Minecraft 1.12
+https://www.patreon.com/ultimateimmersion
+https://youtube.com/ultimateimmersion
+
+Assets/UltimateImmersion contains the original 2048px PNGs and matching _n normal maps.
+- grass_top: valley meadow, floating island turf and moss
+- dirt: exposed ground along the valley river
+- stone_andesite: boulders, island rock and exposed mountain faces
+- sandstone_normal: sandstone cliffs, sediment layers and ruins
+- spruce_needles: floating island spruce branch tips
+- ivy_leaves: valley canopy leaf cards
+- planks_spruce: valley shelter, planter boxes and boardwalk
+- concrete_white, red_sandstone_smooth, iron_block: harbor plaster, roofs and iron hardware
+- sandstone_normal and stone_andesite: shore, sea floor, quay and harbor masonry
+The author restricts redistribution of the resource pack.
+
+Milky Way:
+Assets/milky_way.png is an AI-generated sky texture projected onto the in-game sky band.
+
+Bush:
+https://www.cgtrader.com/free-3d-models/plant/bush/mediteranean-bush
+
+Rock:
+https://www.cgtrader.com/free-3d-models/plant/other/rocks-56c7a2d1-2e36-4b17-8d79-2a69ab29d860
+
+Tree:
+https://free3d.com/3d-model/tree02-35663.html
+
+Grass texture:
+ambientCG (ambientCG.com)
+CC0 1.0 Public Domain Dedication (https://creativecommons.org/publicdomain/zero/1.0/)
+Grass001 by ambientCG
+https://ambientcg.com/a/Grass001
+
+Snow texture:
+Assets/snow_color.png is an AI-generated snow tile refined for seamless repeat.
+Assets/snow_normal.png is derived from its surface detail.
+
+Sand texture:
+https://ambientcg.com/view?id=Ground033
+
+Stone texture:
+ambientCG (ambientCG.com)
+CC0 1.0 Public Domain Dedication (https://creativecommons.org/publicdomain/zero/1.0/)
+Rock048 by ambientCG
+https://ambientcg.com/a/Rock048
+
+Rock texture:
+https://ambientcg.com/view?id=Rock051
+
+Ground texture:
+https://ambientcg.com/view?id=Ground068
+
+Ground2 texture:
+https://ambientcg.com/view?id=Ground072
+
+Bricks texture:
+https://ambientcg.com/view?id=Bricks059
+
+Drak rock texture:
+https://ambientcg.com/view?id=Rock035
+
+Metal plate texture:
+https://ambientcg.com/view?id=DiamondPlate008C
+
+Foil texture:
+https://ambientcg.com/view?id=Foil002
+
+Tactile Paving texture:
+https://ambientcg.com/view?id=TactilePaving003
+
+Paving Stones texture:
+https://ambientcg.com/view?id=PavingStones070
+
+Lava texture:
+https://ambientcg.com/view?id=Lava002

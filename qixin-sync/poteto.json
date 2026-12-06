@@ -1,0 +1,5 @@
+{
+  "runtime": "dockerfile",
+  "port": 8081,
+  "health_check": "/healthz"
+}

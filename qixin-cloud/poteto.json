@@ -1,0 +1,5 @@
+{
+  "runtime": "dockerfile",
+  "health_check": "/healthz",
+  "outbound_network": "web"
+}

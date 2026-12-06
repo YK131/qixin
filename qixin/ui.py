@@ -234,7 +234,7 @@ class QixinApp:
         self.player = AmbientPlayer()
         self.weather_service = WeatherService()
         self.ai = AIService()
-        self.news_service = NewsService()
+        self.news_service = NewsService(cloud_url=os.getenv("QIXIN_CLOUD_URL", ""))
         self.news_feed = NewsFeed(
             items=[],
             fetched_at="",
@@ -1364,6 +1364,35 @@ class QixinApp:
 
     # ---------------------------------------------------------------- daily page
 
+    def _open_drift_islands(self) -> None:
+        from tkinter import filedialog, messagebox
+        from .drift import configured_game, game_folder, launch
+
+        active = getattr(self, "_drift_game", None)
+        if active is not None and active.poll() is None:
+            self._toast("漂流岛已开启")
+            return
+        try:
+            folder = configured_game(self.store.get_setting("drift_game_dir"))
+            if folder is None:
+                selected = filedialog.askdirectory(title="选择漂流岛游戏目录", parent=self.root)
+                if not selected:
+                    return
+                folder = game_folder(selected)
+            self._drift_game = launch(folder)
+            self.store.set_setting("drift_game_dir", str(folder))
+        except (OSError, ValueError) as error:
+            messagebox.showerror("无法打开漂流岛", str(error), parent=self.root)
+            return
+        self._toast("正在打开漂流岛探险")
+
+    def _drift_islands_body(self, block: Block) -> None:
+        block.text("漂流岛探险", 18, weight="bold")
+        block.gap(5)
+        block.text("跨过河谷、海湾和浮岛，途中按 J 打开栖心阅读。", 11, color=COLORS["ink_soft"])
+        block.gap(10)
+        block.button("open_drift_islands", "进入漂流岛", self._open_drift_islands, style="secondary")
+
     def _draw_today(self) -> float:
         margin, gap, usable = self._page_metrics()
         inbox = self.store.inbox_tasks() if self.feature_visible("home_inbox") else []
@@ -1410,6 +1439,10 @@ class QixinApp:
                 margin, top, usable, self._today_font_body,
                 fill=COLORS["card_alt"], tags=("home_font",),
             ) + gap
+        top += self._flow_card(
+            margin, top, usable, self._drift_islands_body,
+            fill=COLORS["sage_soft"], tags=("home_drift_islands",),
+        ) + gap
         return top - gap + margin
 
     def _refresh_home_card(self, key):
@@ -2524,6 +2557,8 @@ class QixinApp:
                 self._draw_sidebar()
 
     def _open_note_editor(self, note_id: int | None = None) -> None:
+        if hasattr(self, "account_sync_panel"):
+            self.account_sync_panel.pause_for_editor()
         self._capture_entry()
         self._note_editor = NoteEditorDialog(
             self,
@@ -2896,6 +2931,16 @@ class QixinApp:
         day: date | None = None,
         schedule: dict[str, Any] | None = None,
     ) -> None:
+        if hasattr(self, "account_sync_panel"):
+            self.account_sync_panel.pause_for_editor()
+            if schedule is not None:
+                current = self.store.conn.execute(
+                    "SELECT * FROM schedule_events WHERE id=?", (schedule["id"],)
+                ).fetchone()
+                if current is None:
+                    self._toast("这条日程已在另一台设备删除。")
+                    return
+                schedule = dict(current)
         if self._schedule_dialog is not None:
             try:
                 self._schedule_dialog.close()

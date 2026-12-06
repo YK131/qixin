@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from .files import write_text_atomic
+from .files import app_data_dir, write_text_atomic
 
 import json
-import os
 import random
 import sqlite3
 from collections import Counter
@@ -16,13 +15,6 @@ from .content import LEGACY_MOOD_MAP, MOODS, QUOTES, task_wisdom
 
 
 APP_NAME = "Qixin"
-
-
-def app_data_dir() -> Path:
-    root = os.getenv("LOCALAPPDATA")
-    if root:
-        return Path(root) / APP_NAME
-    return Path.home() / f".{APP_NAME.lower()}"
 
 
 class Store:

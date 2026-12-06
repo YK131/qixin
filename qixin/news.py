@@ -21,10 +21,11 @@
 
 from __future__ import annotations
 
-from .files import write_text_atomic
+from .files import app_data_dir, write_text_atomic
 
 import hashlib
 import html as html_lib
+from http.client import HTTPException
 import json
 import re
 import threading
@@ -34,8 +35,6 @@ import urllib.request
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
-from .db import app_data_dir
 
 __all__ = [
     "NewsItem",
@@ -915,12 +914,13 @@ def _detail_text(html: str) -> tuple[str, str]:
 # --------------------------------------------------------------------------
 
 
-def _http_get(url: str, timeout: int = REQUEST_TIMEOUT, limit: int = MAX_BYTES) -> tuple[str, str]:
+def _http_get(url: str, timeout: int = REQUEST_TIMEOUT, limit: int = MAX_BYTES, *, opener=None) -> tuple[str, str]:
     """GET 一个页面，返回 (解码后的内容, 跟随重定向后的最终 URL)。"""
     if not re.match(r"^https?://", url or "", re.I):
         raise ValueError("不支持的链接")
     request = urllib.request.Request(url, headers=dict(_HEADERS))
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    open_url = opener.open if opener else urllib.request.urlopen
+    with open_url(request, timeout=timeout) as response:
         status = getattr(response, "status", 200)
         if status and int(status) >= 400:
             raise RuntimeError(f"HTTP {status}")
@@ -1131,9 +1131,45 @@ def _item_from_dict(payload: object) -> NewsItem | None:
 class NewsService:
     """抓取吴健雄学院活动信息，带 30 分钟缓存与离线兜底。"""
 
-    def __init__(self, cache_dir: Path | None = None) -> None:
+    def __init__(self, cache_dir: Path | None = None, *, cloud_url: str = "", source_get=None) -> None:
         self.cache_dir = Path(cache_dir) if cache_dir else app_data_dir() / "news"
         self.cache_path = self.cache_dir / CACHE_FILE
+        self.cloud_url = cloud_url.strip().rstrip("/")
+        self._source_get = source_get
+
+    def _fetch_cloud(self, limit: int) -> NewsFeed:
+        origin = urllib.parse.urlsplit(self.cloud_url)
+        if (
+            not origin.hostname or origin.username is not None or origin.query or origin.fragment
+            or origin.path or (
+                origin.scheme != "https"
+                and (origin.scheme != "http" or origin.hostname not in {"localhost", "127.0.0.1", "::1"})
+            )
+        ):
+            raise ValueError("云服务地址应是 HTTPS 根地址")
+        body, final_url = _http_get(self.cloud_url + "/api/news", timeout=5, limit=512 * 1024)
+        final = urllib.parse.urlsplit(final_url)
+        if (final.scheme, final.netloc) != (origin.scheme, origin.netloc):
+            raise ValueError("云服务地址发生跳转")
+        payload = json.loads(body)
+        if not isinstance(payload, dict) or payload.get("version") != 1 or payload.get("live") is not True:
+            raise ValueError("云端活动暂不可用")
+        stamp = datetime.fromisoformat(payload["fetched_at"])
+        if stamp.tzinfo is None:
+            raise ValueError("云端抓取时间缺少时区")
+        rows = payload.get("items")
+        if not isinstance(rows, list):
+            raise ValueError("云端活动格式有误")
+        items = [
+            item for item in map(_item_from_dict, rows[:limit])
+            if item is not None and item.key and item.title and signup_link(item.url)
+        ]
+        if not items:
+            raise ValueError("云端没有可用的活动")
+        return NewsFeed(
+            items=items, fetched_at=stamp.astimezone(SIGNUP_TIMEZONE).isoformat(timespec="seconds"),
+            live=True, source_note=f"已从栖心云端同步 {len(items)} 条",
+        )
 
     # -- 缓存 -------------------------------------------------------------
     def _read_cache(self, max_age: timedelta | None) -> NewsFeed | None:
@@ -1146,7 +1182,8 @@ class NewsService:
         stamp = str(payload.get("fetched_at") or "")
         if max_age is not None:
             try:
-                if datetime.now() - datetime.fromisoformat(stamp) >= max_age:
+                fetched = datetime.fromisoformat(stamp)
+                if datetime.now(fetched.tzinfo) - fetched >= max_age:
                     return None
             except ValueError:
                 return None
@@ -1191,7 +1228,7 @@ class NewsService:
         text = ""
         final_url = url
         try:
-            html, final_url = _http_get(url)
+            html, final_url = (self._source_get or _http_get)(url)
         except Exception:
             html = ""
             final_url = url
@@ -1225,7 +1262,7 @@ class NewsService:
             return None
 
     def _fetch_live(self, limit: int) -> tuple[list[NewsItem], str]:
-        html, _ = _http_get(HOME_URL)
+        html, _ = (self._source_get or _http_get)(HOME_URL)
         candidates = _parse_home(html)
         if not candidates:
             raise RuntimeError("官网首页未找到可解析的条目")
@@ -1255,6 +1292,15 @@ class NewsService:
             cached = self._read_cache(timedelta(minutes=CACHE_TTL_MINUTES))
             if cached is not None:
                 return cached
+
+        if self.cloud_url:
+            try:
+                feed = self._fetch_cloud(limit)
+            except (HTTPException, OSError, ValueError, KeyError, TypeError):
+                pass
+            else:
+                self._write_cache(feed)
+                return feed
 
         error = ""
         try:

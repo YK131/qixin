@@ -4,6 +4,11 @@ import tempfile
 from pathlib import Path
 
 
+def app_data_dir() -> Path:
+    root = os.getenv("LOCALAPPDATA")
+    return Path(root) / "Qixin" if root else Path.home() / ".qixin"
+
+
 def write_text_atomic(path, content):
     target = Path(path)
     temp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False)

@@ -282,6 +282,8 @@ def _services(app) -> list[tuple[str, str, bool]]:
 
 
 def _connections_body(app, block: Block) -> None:
+    from .account_sync_ui import open_account_sync
+
     _action_head(
         app,
         block,
@@ -309,6 +311,25 @@ def _connections_body(app, block: Block) -> None:
         size=10,
         height=36,
         prefix="⌁",
+    )
+    block.gap(8)
+    block.button(
+        "settings_account_sync",
+        "账号与设备同步",
+        lambda: open_account_sync(app),
+        style="secondary",
+        size=10,
+        height=36,
+    )
+
+    block.gap(8)
+    block.button(
+        "settings_open_drift",
+        "打开漂流岛探险",
+        app._open_drift_islands,
+        style="secondary",
+        size=10,
+        height=36,
     )
 
 

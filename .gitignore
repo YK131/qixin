@@ -12,3 +12,20 @@ __pycache__/
 /.testtmp/
 /.tmp/
 /.tmpx/
+
+# Cloud and Android outputs
+.env.*
+!.env.example
+.poteto/
+*.sqlite3
+*.sqlite3-*
+*.apk
+*.idsig
+*.jks
+*.p12
+*.save
+qixin-android/build/
+qixin-android/local.properties
+integrations/drift-islands/Assets/
+integrations/drift-islands/out/
+integrations/drift-islands/build/
