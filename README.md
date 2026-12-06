@@ -4,8 +4,6 @@
 
 ![今日栖居](screenshots/01-home.png)
 
-[下载漂流岛 Windows 更新包和栖心安卓版](https://github.com/YK131/qixin/releases/tag/v0.2.0)
-
 ## 安卓与漂流岛
 
 安卓版提供原生毛玻璃界面、今日引文、待办、日程、心情日历、富文本随笔、情境歌单、新闻与报名提醒、吃什么转盘、专注计时、周报和天气。用同一栖心账号可同步待办、日程、心情与随笔。Windows 首页的「漂流岛探险」可启动本地 Wicked Engine 游戏，游戏内按 J 打开栖心阅读。
@@ -13,6 +11,16 @@
 - [安卓构建](qixin-android/README.md)
 - [账号与设备同步](SYNC-SETUP.md)
 - [Windows 漂流岛接入](integrations/drift-islands/README.md)
+
+## 本地音频转写
+
+打开「随笔记录」，在编辑器点「音频转写」，选择本机音频或带声音的视频。确认转写结果后点「插入随笔」，文字会写进光标位置。可以自动识别语言，也可以手选中文、英文、日语或韩语。
+
+Windows 便携包附带 Whisper large-v3-turbo Q5、whisper.cpp、CUDA 运行库和音频解码器。解压后运行 run.bat。CUDA 模式需要兼容的 NVIDIA 显卡驱动。自动模式优先用 CUDA，也可以手选 CPU。音频在本机转写，保存后的随笔文字按账号同步设置处理。
+
+Windows 便携包在 [GitHub Releases](https://github.com/YK131/qixin/releases/tag/v0.3.0) 下载。
+
+权重来自 [Hugging Face 的 whisper.cpp 模型仓库](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-turbo-q5_0.bin)。便携包的 THIRD-PARTY.md 记录组件来源。
 
 ## 现在可以体验什么
 

@@ -29,3 +29,8 @@ qixin-android/local.properties
 integrations/drift-islands/Assets/
 integrations/drift-islands/out/
 integrations/drift-islands/build/
+
+# Staged offline Windows runtimes
+/local-asr/
+/app-runtime/
+/.env.defaults

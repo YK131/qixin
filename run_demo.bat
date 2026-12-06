@@ -2,6 +2,13 @@
 setlocal
 cd /d "%~dp0"
 
+if exist "app-runtime\python.exe" (
+    set "PYTHON=app-runtime\python.exe"
+    set "PYTHON_ARGS="
+    set "PYTHONNOUSERSITE=1"
+    goto run
+)
+
 if exist ".venv\Scripts\python.exe" (
     set "PYTHON=.venv\Scripts\python.exe"
     set "PYTHON_ARGS="

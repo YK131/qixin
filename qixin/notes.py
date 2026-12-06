@@ -619,6 +619,9 @@ class NoteEditorDialog:
             highlightthickness=self._px(1),
         )
         shell.pack(fill="x")
+        audio_row = tk.Frame(shell, bg=COLORS["card"], padx=self._px(10))
+        audio_row.pack(fill="x")
+        self._tool_button(audio_row, "音频转写", self._open_transcription).pack(side="left", pady=(self._px(5), 0))
         row = tk.Frame(
             shell,
             bg=COLORS["card"],
@@ -674,6 +677,15 @@ class NoteEditorDialog:
         self._tool_button(row, "清除高亮", self._clear_highlight).pack(
             side="left", padx=(self._px(6), 0)
         )
+
+    def _open_transcription(self) -> None:
+        from .transcription_ui import TranscriptionDialog
+
+        previous = getattr(self, "_transcription_dialog", None)
+        if previous is not None and previous.window.winfo_exists():
+            previous.window.lift()
+            return
+        self._transcription_dialog = TranscriptionDialog(self)
 
     def _toolbar_gap(self, parent: tk.Widget) -> None:
         tk.Frame(
