@@ -10,6 +10,8 @@ Android 8.0 及以上。原生应用使用湖面晨雾背景、按遮挡位置�
 
 首次注册需要部署方提供的邀请码。使用已有账号登录时无需邀请码。待办、日程、心情与随笔需要登录才能保存到云端。账号和手机提醒设置各自保存在对应位置。
 
+[下载签名 APK 与漂流岛 Windows 更新包](https://github.com/YK131/qixin/releases/tag/v0.2.0)
+
 ## 构建
 
 准备 Android API 36 平台包、Build Tools 36、JDK 及 Python 3。在 PowerShell 运行 build.ps1，通过参数提供 Jdk、BuildTools、AndroidJar、Python、WorkDir、Apk、Keystore 和 PasswordFile。SyncUrl 可预填账号服务器的 HTTPS 根地址。保管签名密钥，以便后续 APK 可覆盖安装。
