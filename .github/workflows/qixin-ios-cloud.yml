@@ -1,0 +1,45 @@
+name: Qixin iOS cloud build
+on:
+  push:
+    branches: [codex/ios-0.9-cloud]
+    paths: ['qixin-ios/**', '.github/workflows/qixin-ios-cloud.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build arm64 iPhone app
+        shell: bash
+        run: |
+          set -euo pipefail
+          project=Qixin.xcodeproj
+          if [ -d qixin-ios/Qixin.xcodeproj ]; then project=qixin-ios/Qixin.xcodeproj; fi
+          xcodebuild -version
+          xcodebuild -project "$project" -scheme Qixin -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/qixin-derived" \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+      - name: Package unsigned IPA for personal signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/qixin-derived/Build/Products/Release-iphoneos/Qixin.app"
+          test -d "$app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist"
+          xcrun lipo -verify_arch arm64 "$app/Qixin"
+          xcrun vtool -show-build "$app/Qixin" | grep -E 'platform +IOS$'
+          mkdir -p "$RUNNER_TEMP/qixin-package/Payload" "$RUNNER_TEMP/qixin-artifacts"
+          ditto "$app" "$RUNNER_TEMP/qixin-package/Payload/Qixin.app"
+          (cd "$RUNNER_TEMP/qixin-package" && zip -qry "$RUNNER_TEMP/qixin-artifacts/Qixin-iOS-0.9.0-unsigned.ipa" Payload)
+          unzip -t "$RUNNER_TEMP/qixin-artifacts/Qixin-iOS-0.9.0-unsigned.ipa" >/dev/null
+          (cd "$RUNNER_TEMP/qixin-artifacts" && shasum -a 256 ./*.ipa > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qixin-iOS-0.9.0-unsigned
+          path: ${{ runner.temp }}/qixin-artifacts/
+          if-no-files-found: error
+          retention-days: 14
