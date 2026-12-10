@@ -30,8 +30,8 @@ jobs:
           test -d "$app"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist"
-          xcrun lipo -verify_arch arm64 "$app/Qixin"
-          xcrun vtool -show-build "$app/Qixin" | grep -E 'platform +IOS$'
+          xcrun lipo -archs "$app/Qixin" | grep -Fx arm64
+          xcrun vtool -show-build "$app/Qixin" | grep -E '^[[:space:]]*platform[[:space:]]+IOS([[:space:]]|$)'
           mkdir -p "$RUNNER_TEMP/qixin-package/Payload" "$RUNNER_TEMP/qixin-artifacts"
           ditto "$app" "$RUNNER_TEMP/qixin-package/Payload/Qixin.app"
           (cd "$RUNNER_TEMP/qixin-package" && zip -qry "$RUNNER_TEMP/qixin-artifacts/Qixin-iOS-0.9.0-unsigned.ipa" Payload)

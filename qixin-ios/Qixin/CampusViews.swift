@@ -2,7 +2,7 @@ import SwiftUI
 
 private let collegeHome = URL(string: "https://wjx.seu.edu.cn/")!
 
-struct Announcement: Decodable, Identifiable {
+struct Announcement: Codable, Identifiable {
     let key: String
     let title: String
     let kind: String
@@ -33,13 +33,14 @@ struct Announcement: Decodable, Identifiable {
     }
 }
 
-struct AnnouncementFeed: Decodable {
+struct AnnouncementFeed: Codable {
     let live: Bool
     let fetchedAt: String?
     let items: [Announcement]
+    let source: String?
 
     enum CodingKeys: String, CodingKey {
-        case live, items
+        case live, items, source
         case fetchedAt = "fetched_at"
     }
 }
@@ -61,6 +62,7 @@ struct AnnouncementsView: View {
                 Section {
                     Link("打开学院官网", destination: collegeHome)
                     if loading { ProgressView("正在同步公告…") }
+                    if feed?.source == "college" { Text("来自学院官网首页").font(.footnote) }
                     if let fetched = feed?.fetchedAt {
                         let date = try? Date.ISO8601FormatStyle().parse(fetched)
                         Text("\(cached ? "缓存" : "更新") · \(date?.formatted() ?? fetched)").font(.footnote)
@@ -91,9 +93,9 @@ struct AnnouncementsView: View {
             .navigationTitle("学院公告").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task {
-                if let previous = try? local.load(JSON.self, "announcements.json") {
-                    feed = try? decode(previous)
-                    cached = feed != nil
+                if let previous = try? local.load(AnnouncementFeed.self, "announcements.json") {
+                    feed = previous
+                    cached = true
                 }
                 await refresh()
             }
@@ -117,16 +119,65 @@ struct AnnouncementsView: View {
         failure = ""
         defer { loading = false }
         do {
-            let response = try await WebClient().request(origin)
+            let current: AnnouncementFeed
+            do {
+                current = try decode(await WebClient().request(origin))
+            } catch {
+                try Task.checkCancellation()
+                current = try await officialFeed()
+            }
             try Task.checkCancellation()
-            feed = try decode(response)
+            feed = current
             cached = false
-            try? local.save(response, "announcements.json")
+            try? local.save(current, "announcements.json")
         } catch is CancellationError {
         } catch {
             cached = feed != nil
             failure = cached ? "暂时无法刷新，当前显示上次同步的公告。" : "公告服务暂不可用，可以从学院官网查看原文。"
         }
+    }
+
+    private func officialFeed() async throws -> AnnouncementFeed {
+        var request = URLRequest(url: collegeHome, timeoutInterval: 15)
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let reply = response as? HTTPURLResponse, reply.statusCode == 200,
+              reply.url?.host == collegeHome.host, data.count <= 2 * 1024 * 1024,
+              let html = String(data: data, encoding: .utf8) else { throw QixinError("学院官网暂不可用。") }
+        let anchors = try NSRegularExpression(pattern: #"<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a\s*>"#,
+                                              options: [.caseInsensitive, .dotMatchesLineSeparators])
+        let dated = try NSRegularExpression(pattern: #"^(\d{4})(?:-|\s+)(\d{2})-(\d{2})\s+(.+)$"#)
+        var entries: [Announcement] = []
+        var seen = Set<URL>()
+        let range = NSRange(html.startIndex..., in: html)
+        anchors.enumerateMatches(in: html, range: range) { match, _, stop in
+            guard let match, let target = Range(match.range(at: 1), in: html),
+                  let content = Range(match.range(at: 2), in: html) else { return }
+            let href = plainHTML(String(html[target]))
+            guard let url = URL(string: href, relativeTo: collegeHome)?.absoluteURL,
+                  url.scheme == "https", url.host == collegeHome.host, url.user == nil, url.password == nil else { return }
+            let text = plainHTML(String(html[content]))
+            guard let parts = dated.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let titleRange = Range(parts.range(at: 4), in: text) else { return }
+            let title = String(text[titleRange])
+            let categories = ["通知", "公告", "公示", "讲座", "导师交流", "报名"]
+            guard let kind = categories.first(where: { title.contains($0) }), seen.insert(url).inserted else { return }
+            let date = (1...3).compactMap { n in Range(parts.range(at: n), in: text).map { String(text[$0]) } }.joined(separator: "-")
+            entries.append(Announcement(key: url.absoluteString, title: title, kind: kind, published: date,
+                                        url: url.absoluteString, summary: nil, whenText: nil, place: nil,
+                                        signupText: nil, signupURL: nil))
+            if entries.count == 40 { stop.pointee = true }
+        }
+        guard !entries.isEmpty else { throw QixinError("学院官网暂无可识别的公告。") }
+        return AnnouncementFeed(live: true, fetchedAt: Date().ISO8601Format(),
+                                items: entries.sorted { $0.published > $1.published }, source: "college")
+    }
+
+    private func plainHTML(_ value: String) -> String {
+        value.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
 
