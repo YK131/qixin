@@ -13,6 +13,10 @@ public final class ReminderReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         String title = intent.getStringExtra("title");
         if (title == null || title.isEmpty()) return;
+        if ("qixin://reminder/focus".equals(intent.getDataString())) {
+            long due = context.getSharedPreferences("qixin-tools", Context.MODE_PRIVATE).getLong("focus-deadline", 0);
+            if (due <= 0 || due > System.currentTimeMillis() || due != intent.getLongExtra("deadline", due)) return;
+        }
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel("qixin_reminders", "栖心提醒",
                 NotificationManager.IMPORTANCE_HIGH));

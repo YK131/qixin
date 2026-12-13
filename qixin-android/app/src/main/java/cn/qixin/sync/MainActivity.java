@@ -1,14 +1,26 @@
 package cn.qixin.sync;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.animation.ValueAnimator;
+import android.content.SharedPreferences;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.content.res.ColorStateList;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.style.BackgroundColorSpan;
@@ -16,7 +28,8 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.view.View;
-import android.view.WindowManager;
+import android.view.WindowInsets;
+import android.view.animation.PathInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -27,10 +40,13 @@ import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.YearMonth;
-import java.util.HashMap;
+import java.time.LocalTime;
+import java.util.Locale;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,10 +60,12 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 public final class MainActivity extends Activity {
-    static final int INK = 0xff223e34;
-    static final int MUTED = 0xff49645a;
-    static final int ACCENT = 0xff386153;
+    static final int INK = 0xff1e2c28;
+    static final int MUTED = 0xff51635d;
+    static final int ACCENT = 0xff28614f;
     static final int GOLD = 0xff79512c;
+    private static final int BACKGROUND_PICKER = 21;
+    private static final String CHAT_OPEN = "ai-chat-open";
     private static final String[] KINDS = {"task", "schedule", "mood", "note"};
     private static final String[] LABELS = {"待办", "日程", "心情", "随笔"};
 
@@ -55,22 +73,34 @@ public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, JSONObject> records = new LinkedHashMap<>();
     private SyncApi api;
+    private SavedSession session;
     private String token = "";
     private String username = "";
     private long cursor = 0;
     private boolean busy = false;
     private boolean editing = false;
-    private AlertDialog activeEditor;
+    private Dialog activeEditor;
     private int category = 0;
     private int section = 0;
     private LocalDate day = LocalDate.now();
-    private YearMonth month = YearMonth.now();
+    private CalendarPanel.Mode calendarMode = CalendarPanel.Mode.MONTH;
     private int quoteOffset = 0;
-    private boolean weekMode = false;
+    private TextView syncLabel;
+    private String syncStatus = "等待首次同步";
+    private String lastScreen = "";
+    private int slideDirection;
+    private ScrollView pageScroll;
+    private String noteQuery = "";
     private boolean authenticating;
     private Glass glass;
     private ToolPages tools;
+    private AiChat ai;
+    private AiWorkspace workspace;
+    private FriendsPage friends;
+    private static final String STATE_WORKSPACE_VISIBLE = "workspace-visible";
+    private boolean workspaceVisible;
     private LinearLayout layout;
+    private LinearLayout bottomNavigation;
     private int textScale;
     private LinearLayout page;
     private TextView status;
@@ -83,19 +113,54 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         glass = new Glass(this);
         tools = new ToolPages(this);
-        textScale = getPreferences(MODE_PRIVATE).getInt("text-scale", 100);
+        ai = new AiChat(this);
+        workspace = new AiWorkspace(this, ai);
+        workspace.restoreState(state);
+        friends = new FriendsPage(this);
+        SharedPreferences preferences = getPreferences(MODE_PRIVATE);
+        textScale = preferences.getInt("text-scale", 100);
+        session = new SavedSession(preferences);
+        restoreSession(preferences);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        showRecords();
+        if (state != null && state.getBoolean(STATE_WORKSPACE_VISIBLE)) workspace.open();
+        else if (preferences.getBoolean(CHAT_OPEN, false)) ai.show();
+        else showRecords();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean(STATE_WORKSPACE_VISIBLE, isWorkspaceScreen());
+        workspace.saveState(state);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == ToolPages.MOCK_LOCATION_CHECK) tools.onMockLocationPermissionResult();
+    }
+    @Override protected void onStart() {
+        super.onStart();
+        tools.refreshFocus();
+        friends.resume();
+        if (signedIn() && !editing) refresh(false);
         handler.postDelayed(poll, 30000);
     }
 
+    @Override protected void onStop() {
+        ai.saveDraft();
+        tools.suspendFocus();
+        friends.suspend();
+        handler.removeCallbacks(poll);
+        super.onStop();
+    }
+
     @Override public void onBackPressed() {
+        if (authenticating && busy) return;
+        if (isWorkspaceScreen()) { ai.show(); return; }
         if (authenticating || section != 0) {
             section = 0;
             showRecords();
@@ -108,6 +173,9 @@ public final class MainActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         worker.shutdownNow();
         if (tools != null) tools.close();
+        if (ai != null) ai.close();
+        if (workspace != null) workspace.close();
+        if (friends != null) friends.close();
         super.onDestroy();
     }
 
@@ -137,30 +205,68 @@ public final class MainActivity extends Activity {
     }
 
     void screen(String title, String detail) {
+        screen(title, detail, false);
+    }
+
+    private void screen(String title, String detail, boolean chat) {
+        SharedPreferences preferences = getPreferences(MODE_PRIVATE);
+        if (preferences.getBoolean(CHAT_OPEN, false) != chat) preferences.edit().putBoolean(CHAT_OPEN, chat).apply();
+        boolean samePage = title.equals(lastScreen);
+        int scrollOffset = samePage && pageScroll != null ? pageScroll.getScrollY() : 0;
+        boolean animate = !lastScreen.isEmpty() && !samePage && ValueAnimator.areAnimatorsEnabled();
+        lastScreen = title;
+        syncLabel = null;
+        int direction = slideDirection;
+        slideDirection = 0;
         FrameLayout root = new FrameLayout(this);
         root.addView(glass.wallpaper(this), new FrameLayout.LayoutParams(-1, -1));
         layout = column();
+        bottomNavigation = null;
         root.addView(layout, new FrameLayout.LayoutParams(-1, -1));
         layout.setOnApplyWindowInsetsListener((view, insets) -> {
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                            insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                int keyboard = chat ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+                view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
+                if (chat && bottomNavigation != null && view == layout) {
+                    int visibility = insets.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE;
+                    if (bottomNavigation.getVisibility() != visibility) bottomNavigation.setVisibility(visibility);
+                }
+            } else {
+                view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
             return insets;
         });
         ScrollView scroll = new ScrollView(this);
+        pageScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         page = column();
-        page.setPadding(dp(21), dp(12), dp(21), dp(22));
+        int side = section == 1 && !authenticating ? 12 : 21;
+        page.setPadding(dp(side), dp(chat ? 8 : 12), dp(side), dp(chat ? 12 : 22));
         scroll.addView(page);
-        TextView heading = label(page, title, 35, INK);
-        heading.setTypeface(Typeface.create("serif", Typeface.NORMAL));
-        heading.setPadding(0, dp(7), 0, 0);
-        status = label(page, detail, 13, MUTED);
-        status.setPadding(0, dp(4), 0, dp(16));
+        if (chat) {
+            status = new TextView(this);
+        } else {
+            TextView heading = label(page, title, 32, INK);
+            heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            heading.setPadding(0, dp(7), 0, 0);
+            status = label(page, detail, 13, MUTED);
+            status.setPadding(0, dp(4), 0, dp(16));
+        }
         setContentView(root);
         layout.requestApplyInsets();
+        if (scrollOffset > 0) scroll.post(() -> scroll.scrollTo(0, scrollOffset));
+        if (animate) {
+            scroll.setAlpha(0f);
+            if (direction == 0) scroll.setTranslationY(dp(20));
+            else scroll.setTranslationX(direction * dp(29));
+            scroll.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(285)
+                    .setInterpolator(new PathInterpolator(0.2f, 0.78f, 0.24f, 1f)).start();
+        }
     }
 
     LinearLayout page() { return page; }
@@ -184,7 +290,7 @@ public final class MainActivity extends Activity {
 
     TextView title(LinearLayout parent, String text) {
         TextView view = label(parent, text, 19, INK);
-        view.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return view;
     }
 
@@ -195,16 +301,26 @@ public final class MainActivity extends Activity {
     }
 
     private void navigation() {
-        LinearLayout nav = glass.pane(this, dp(27), true);
+        LinearLayout nav = glass.pane(this, dp(24), true);
+        bottomNavigation = nav;
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setPadding(dp(5), dp(4), dp(2), dp(4));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(dp(15), dp(3), dp(15), dp(8));
+        lp.setMargins(dp(12), dp(2), dp(12), dp(8));
         layout.addView(nav, lp);
-        String[] names = {"今日", "日历", "随笔", "工具"};
+        String[] names = {"今日", "日历", "随笔", "工具", "AI", "好友"};
         for (int i = 0; i < names.length; i++) {
             int target = i;
-            button(nav, names[i], () -> { section = target; showRecords(); }, section == i);
+            Button tab = button(nav, names[i], () -> {
+                slideDirection = Integer.compare(target, section);
+                section = target;
+                showRecords();
+            }, false);
+            tab.setSelected(section == i);
+            tab.setTextSize(14);
+            tab.setTextColor(section == i ? ACCENT : MUTED);
+            tab.setBackground(new RippleDrawable(ColorStateList.valueOf(0x16396552),
+                    background(section == i ? 0xffdeeee6 : Color.TRANSPARENT, 16), background(Color.WHITE, 16)));
         }
     }
 
@@ -215,9 +331,170 @@ public final class MainActivity extends Activity {
         navigation();
     }
 
+    void aiScreen() {
+        workspaceVisible = false;
+        section = 4;
+        authenticating = false;
+        screen("栖心 AI", "", true);
+    }
+
+    LinearLayout chatHeader() {
+        LinearLayout header = glass.pane(this, dp(22), true);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+        size.setMargins(dp(12), dp(8), dp(12), dp(2));
+        layout.addView(header, 0, size);
+        return header;
+    }
+
+    LinearLayout chatComposer() {
+        LinearLayout composer = glass.pane(this, dp(24), true);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+        size.setMargins(dp(12), 0, dp(12), dp(6));
+        layout.addView(composer, size);
+        navigation();
+        layout.requestApplyInsets();
+        return composer;
+    }
+
+    boolean chatNearEnd() {
+        ScrollView scroll = pageScroll;
+        return scroll != null && scroll.getChildAt(0).getHeight() - scroll.getScrollY() - scroll.getHeight() < dp(100);
+    }
+
+    boolean isAiScreen() { return section == 4 && !authenticating && !workspaceVisible; }
+
+    void openWorkspace() { workspace.open(); }
+
+    boolean isWorkspaceScreen() { return section == 4 && !authenticating && workspaceVisible; }
+
+    void workspaceScreen() {
+        workspaceVisible = true;
+        section = 4;
+        authenticating = false;
+        screen("AI 文件工作区", "导入文件、交给 AI 处理并导出");
+        navigation();
+    }
+
+    void showCurrentAi() {
+        if (isWorkspaceScreen()) workspace.open();
+        else ai.show();
+    }
+
+    void friendsScreen(String person) {
+        section = 5;
+        authenticating = false;
+        screen(person.isEmpty() ? "好友" : person, person.isEmpty() ? "私聊与共享时间表" : "好友对话与日程分享");
+        navigation();
+    }
+
+    boolean isFriendsScreen() { return section == 5 && !authenticating; }
+
+    String socialSession() { return token; }
+
+    Callable<JSONObject> socialRequest(JSONObject data) {
+        SyncApi endpoint = api;
+        String sessionToken = token;
+        return () -> endpoint.post("/v1/social", data, sessionToken);
+    }
+
+    void scrollPageToStart() {
+        ScrollView current = pageScroll;
+        if (current != null) current.post(() -> current.scrollTo(0, 0));
+    }
+
+    void scrollPageToEnd() {
+        ScrollView current = pageScroll;
+        if (current == null) return;
+        android.view.ViewTreeObserver observer = current.getViewTreeObserver();
+        observer.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                current.getViewTreeObserver().removeOnPreDrawListener(this);
+                current.scrollTo(0, current.getChildAt(0).getHeight());
+                return true;
+            }
+        });
+        current.invalidate();
+    }
+
     void login() { showLogin(false, ""); }
     void logout() { signOut(); }
     void syncNow() { refresh(true); }
+    ToolPages tools() { return tools; }
+
+    void pickBackground() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(picker, BACKGROUND_PICKER);
+    }
+
+    void resetBackground() {
+        File image = new File(getFilesDir(), "wallpaper.jpg");
+        if (image.exists() && !image.delete()) return;
+        glass = new Glass(this);
+        tools.settings();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == AiChat.FILE_PICKER) {
+            if (result == RESULT_OK) ai.receiveFiles(data);
+            return;
+        }
+        if (request == AiWorkspace.IMPORT || request == AiWorkspace.EXPORT) {
+            workspace.receive(request, result == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
+        if (request != BACKGROUND_PICKER || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        worker.execute(() -> {
+            File temporary = new File(getFilesDir(), "wallpaper-new.jpg");
+            try {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                try (InputStream input = getContentResolver().openInputStream(uri)) {
+                    BitmapFactory.decodeStream(input, null, options);
+                }
+                if (options.outWidth < 1 || options.outHeight < 1) throw new IllegalArgumentException();
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 2000) options.inSampleSize *= 2;
+                options.inJustDecodeBounds = false;
+                Bitmap image;
+                try (InputStream input = getContentResolver().openInputStream(uri)) {
+                    image = BitmapFactory.decodeStream(input, null, options);
+                }
+                if (image == null) throw new IllegalArgumentException();
+                try (FileOutputStream output = new FileOutputStream(temporary)) {
+                    if (!image.compress(Bitmap.CompressFormat.JPEG, 88, output)) throw new IllegalStateException();
+                } finally { image.recycle(); }
+                android.system.Os.rename(temporary.getPath(), new File(getFilesDir(), "wallpaper.jpg").getPath());
+                handler.post(() -> {
+                    if (isDestroyed()) return;
+                    glass = new Glass(this);
+                    tools.settings();
+                });
+            } catch (Exception error) {
+                temporary.delete();
+                handler.post(() -> {
+                    if (!isDestroyed()) Toast.makeText(this, "无法读取这张背景图片", Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+    String serverOrigin() { return api == null ? "" : api.origin; }
+
+    void bindSyncStatus(TextView label) {
+        syncLabel = label;
+        label.setText(syncStatus);
+    }
+
+    private void showSyncStatus(String message) {
+        syncStatus = message;
+        if (syncLabel != null && syncLabel.isAttachedToWindow()) syncLabel.setText(message);
+    }
+
+    void selectCalendarDay(LocalDate date, CalendarPanel.Mode mode) {
+        day = date;
+        calendarMode = mode;
+    }
 
     Button button(LinearLayout target, String title, Runnable action, boolean filled) {
         Button view = new Button(this);
@@ -227,7 +504,8 @@ public final class MainActivity extends Activity {
         view.setTextColor(filled ? Color.WHITE : INK);
         view.setStateListAnimator(null);
         view.setPadding(dp(3), 0, dp(3), 0);
-        view.setBackground(background(filled ? ACCENT : 0x91f8fbf5, 16));
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(filled ? 0x39ffffff : 0x18396654),
+                background(filled ? ACCENT : 0xffedf4f0, 16), null));
         view.setMinHeight(dp(48));
         view.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = target.getOrientation() == LinearLayout.HORIZONTAL
@@ -276,10 +554,21 @@ public final class MainActivity extends Activity {
                 if (invite != null) credentials.put("invite", value(invite));
                 status.setText("正在连接…");
                 run(() -> endpoint.post(register ? "/v1/register" : "/v1/login", credentials, ""), result -> {
+                    String receivedToken = result.optString("token");
+                    String owner = result.optString("username");
+                    if (receivedToken.isEmpty() || owner.isEmpty()) {
+                        status.setText("服务器未返回有效的账号会话");
+                        return;
+                    }
                     api = endpoint;
-                    token = result.optString("token");
-                    username = result.optString("username");
+                    token = receivedToken;
+                    username = owner;
                     getPreferences(MODE_PRIVATE).edit().putString("origin", api.origin).apply();
+                    try { session.save(api.origin, username, token); }
+                    catch (Exception error) {
+                        session.clear();
+                        Toast.makeText(this, "本设备重启后需重新登录", Toast.LENGTH_LONG).show();
+                    }
                     showRecords();
                     refresh(true);
                 });
@@ -287,14 +576,52 @@ public final class MainActivity extends Activity {
                 status.setText("请输入有效的同步服务器地址");
             }
         }, true);
+        button(form, "测试服务器连接", () -> {
+            if (busy) return;
+            try {
+                SyncApi endpoint = new SyncApi(value(originField));
+                status.setText("正在测试连接…");
+                run(() -> {
+                    endpoint.checkConnection();
+                    return new JSONObject();
+                }, result -> status.setText("已连接栖心同步服务器"));
+            } catch (IllegalArgumentException error) {
+                status.setText("请输入同步服务器的 HTTPS 根地址");
+            }
+        }, false);
         button(form, register ? "返回登录" : "使用邀请码注册", () -> {
             if (!busy) showLogin(!register, "");
         }, false);
         button(form, "返回栖心", () -> { if (!busy) showRecords(); }, false);
     }
 
+    private void restoreSession(SharedPreferences preferences) {
+        String owner = preferences.getString("cloud-user", "");
+        if (owner.isEmpty()) return;
+        try {
+            SyncApi endpoint = new SyncApi(preferences.getString("origin", ""));
+            String restored = session.load(endpoint.origin, owner);
+            if (!restored.isEmpty()) {
+                api = endpoint;
+                token = restored;
+                username = owner;
+            }
+        } catch (Exception error) {
+            session.clear();
+        }
+    }
+
     void showRecords() {
         authenticating = false;
+        if (section == 5) {
+            friends.open();
+            return;
+        }
+        if (section == 4) {
+            if (workspaceVisible) workspace.open();
+            else ai.show();
+            return;
+        }
         if (section == 3) {
             tools.menu();
             return;
@@ -310,7 +637,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void newRecord(int kind) {
+    void newRecord(int kind) {
         if (!signedIn()) { login(); return; }
         if (!busy) { category = kind; editor(null); }
     }
@@ -330,17 +657,8 @@ public final class MainActivity extends Activity {
 
     private void drawToday() {
         LocalDate today = LocalDate.now();
-        JSONObject quote = tools.quote(today, quoteOffset);
-        LinearLayout reading = card(page);
-        title(reading, "今日一签");
-        TextView text = label(reading, quote.optString("text", "留一点时间，听见自己。"), 23, INK);
-        text.setTypeface(Typeface.create("serif", Typeface.NORMAL));
-        text.setLineSpacing(dp(4), 1f);
-        label(reading, quote.optString("source"), 13, GOLD);
-        String explanation = quote.optString("explanation");
-        if (!explanation.isEmpty()) label(reading, explanation, 14, INK);
-        button(reading, "换一签", () -> { quoteOffset++; showRecords(); }, false);
-
+        if (tools.showHome("reading")) drawReading(today);
+        if (tools.showHome("agenda") && signedIn()) drawNextSchedule();
         LinearLayout actions = row(page);
         button(actions, "记心情", () -> newRecord(2), true);
         button(actions, "加待办", () -> newRecord(0), false);
@@ -354,78 +672,129 @@ public final class MainActivity extends Activity {
             drawList("今日待办", listed("task", today), "今天还没有待办。");
             drawList("今日日程", listed("schedule", today), "今天还没有安排。");
         }
-        LinearLayout weather = card(page);
-        title(weather, "本地天气");
-        label(weather, tools.weatherText(), 14, MUTED);
-        button(weather, "查看天气", tools::weather, false);
+        if (tools.showHome("inbox")) tools.inboxCard(page);
+        if (tools.showHome("weather")) {
+            LinearLayout weather = card(page);
+            title(weather, "本地天气");
+            label(weather, tools.weatherText(), 14, MUTED);
+            button(weather, "查看天气", tools::weather, false);
+        }
+    }
+
+    private void drawReading(LocalDate today) {
+        JSONObject quote = tools.quote(today, quoteOffset);
+        LinearLayout reading = card(page);
+        title(reading, "今日一签");
+        TextView text = label(reading, quote.optString("text", "留一点时间，听见自己。"), 23, INK);
+        text.setTypeface(Typeface.create("serif", Typeface.NORMAL));
+        text.setLineSpacing(dp(4), 1f);
+        label(reading, quote.optString("source"), 13, GOLD);
+        String explanation = quote.optString("explanation");
+        if (!explanation.isEmpty()) label(reading, explanation, 14, INK);
+        LinearLayout actions = row(reading);
+        button(actions, "换一签", () -> { quoteOffset++; showRecords(); }, false);
+        String western = quote.optString("western");
+        if (!western.isEmpty()) button(actions, "哲思解读", () -> new AlertDialog.Builder(this)
+                .setTitle(quote.optString("concept", "哲思解读")).setMessage(western)
+                .setPositiveButton("关闭", null).show(), false);
+    }
+
+    private void drawNextSchedule() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime closest = LocalDateTime.MAX;
+        JSONObject next = null;
+        for (JSONObject record : listed("schedule", null)) {
+            JSONObject data = record.optJSONObject("data");
+            try {
+                LocalDate date = LocalDate.parse(data.optString("local_date"));
+                String time = data.optString("start_time");
+                LocalDateTime starts = date.atTime(time.isEmpty() ? LocalTime.MAX : LocalTime.parse(time));
+                if (!starts.isBefore(now) && starts.isBefore(closest)) {
+                    closest = starts;
+                    next = data;
+                }
+            } catch (Exception ignored) {}
+        }
+        if (next == null) return;
+        LocalDate target = closest.toLocalDate();
+        LinearLayout card = card(page);
+        title(card, "下一件事");
+        label(card, next.optString("title"), 18, INK);
+        String time = next.optString("start_time");
+        label(card, target.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)) +
+                (time.isEmpty() ? " · 全天" : " · " + time), 13, MUTED);
+        button(card, "查看当天日历", () -> {
+            section = 1;
+            slideDirection = 1;
+            selectCalendarDay(target, calendarMode);
+            showRecords();
+        }, true);
+    }
+
+    void moveDraft(String text, Runnable removeOnSuccess) {
+        if (!signedIn()) {
+            login();
+            return;
+        }
+        if (busy) return;
+        try {
+            LocalDate today = LocalDate.now();
+            JSONObject data = new JSONObject().put("title", text).put("local_date", today.toString())
+                    .put("created_at", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                    .put("quote_id", "").put("done", 0).put("completed_at", JSONObject.NULL);
+            save(UUID.randomUUID().toString().replace("-", ""), new long[]{0}, "task", data, null, removeOnSuccess);
+        } catch (Exception error) {
+            Toast.makeText(this, "待办无法保存", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void drawCalendar() {
-        LinearLayout calendar = card(page);
-        title(calendar, month.format(DateTimeFormatter.ofPattern("yyyy 年 M 月")));
-        LinearLayout controls = row(calendar);
-        button(controls, "‹ 上一页", () -> shiftCalendar(-1), false);
-        button(controls, weekMode ? "周视图" : "月视图", () -> { weekMode = !weekMode; showRecords(); }, false);
-        button(controls, "下一页 ›", () -> shiftCalendar(1), false);
-        LinearLayout weekdays = row(calendar);
-        for (String name : new String[]{"一","二","三","四","五","六","日"}) {
-            TextView label = new TextView(this);
-            label.setText(name);
-            label.setTextColor(MUTED);
-            label.setGravity(android.view.Gravity.CENTER);
-            weekdays.addView(label, new LinearLayout.LayoutParams(0, dp(28), 1));
-        }
-        LocalDate first = weekMode ? day : month.atDay(1);
-        LocalDate start = first.minusDays(first.getDayOfWeek().getValue() - 1);
-        Map<String, Integer> dots = new HashMap<>();
-        for (JSONObject record : records.values()) {
-            JSONObject data = record.optJSONObject("data");
-            String kind = record.optString("kind");
-            if (data != null && ("mood".equals(kind) || "schedule".equals(kind)))
-                dots.merge(data.optString("local_date"), 1, Integer::sum);
-        }
-        int cellCount = weekMode ? 7 : ((month.atDay(1).getDayOfWeek().getValue() - 1 + month.lengthOfMonth() + 6) / 7) * 7;
-        LinearLayout cells = null;
-        for (int i = 0; i < cellCount; i++) {
-            if (i % 7 == 0) cells = row(calendar);
-            LocalDate date = start.plusDays(i);
-            boolean selected = date.equals(day);
-            int count = dots.getOrDefault(date.toString(), 0);
-            TextView cell = new TextView(this);
-            cell.setText(date.getDayOfMonth() + (count == 0 ? "" : "\n·"));
-            cell.setGravity(android.view.Gravity.CENTER);
-            cell.setTextColor(selected ? Color.WHITE : month.equals(YearMonth.from(date)) ? INK : MUTED);
-            cell.setBackground(background(selected ? ACCENT : 0x65ffffff, 10));
-            cell.setContentDescription(date + (count > 0 ? "，" + count + " 条活动或心情" : ""));
-            cell.setFocusable(true);
-            cell.setOnClickListener(v -> { day = date; month = YearMonth.from(day); showRecords(); });
-            LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(0, dp(44), 1);
-            gridParams.setMargins(dp(1), dp(1), dp(1), dp(1));
-            cells.addView(cell, gridParams);
-        }
+        new CalendarPanel(this, day, calendarMode).draw();
         LinearLayout actions = row(page);
         button(actions, "新建日程", () -> newRecord(1), true);
         button(actions, "记录心情", () -> newRecord(2), false);
-        drawList(day.format(DateTimeFormatter.ofPattern("M月d日")) + "日程", listed("schedule", day), "这天没有日程。");
+        drawList(day.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)), listed("schedule", day), "这天没有日程。");
         drawList("当日心情", listed("mood", day), "这天没有心情记录。");
         List<JSONObject> notes = listed("note", day);
         if (!notes.isEmpty()) drawList("这天的随笔", notes, "");
     }
 
-    private void shiftCalendar(int amount) {
-        if (weekMode) day = day.plusWeeks(amount);
-        else day = month.plusMonths(amount).atDay(1);
-        month = YearMonth.from(day);
-        showRecords();
-    }
-
     private void drawNotes() {
         button(page, "写一篇随笔", () -> newRecord(3), true);
-        drawList("我的随笔", listed("note", null), "保存的随笔会在这里显示。");
+        EditText search = field(page, "搜索随笔", noteQuery,
+                InputType.TYPE_CLASS_TEXT, false);
+        search.setHint("标题或正文");
+        LinearLayout matches = column();
+        page.addView(matches);
+        renderNotes(matches);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                noteQuery = text.toString();
+                renderNotes(matches);
+            }
+            @Override public void afterTextChanged(Editable text) {}
+        });
+    }
+
+    private void renderNotes(LinearLayout target) {
+        target.removeAllViews();
+        List<JSONObject> notes = listed("note", null);
+        String query = noteQuery.trim().toLowerCase(Locale.ROOT);
+        if (!query.isEmpty()) notes.removeIf(row -> {
+            JSONObject data = row.optJSONObject("data");
+            return !data.optString("title").toLowerCase(Locale.ROOT).contains(query) &&
+                    !noteText(data.optString("body_json")).toString().toLowerCase(Locale.ROOT).contains(query);
+        });
+        drawList(target, "我的随笔", notes, query.isEmpty() ? "保存的随笔会在这里显示。" : "没有找到匹配的随笔。");
     }
 
     private void drawList(String heading, List<JSONObject> visible, String empty) {
-        LinearLayout list = card(page);
+        drawList(page, heading, visible, empty);
+    }
+
+    private void drawList(LinearLayout parent, String heading, List<JSONObject> visible, String empty) {
+        LinearLayout list = card(parent);
         title(list, heading);
         if (visible.isEmpty()) label(list, empty, 14, MUTED);
         for (JSONObject row : visible) {
@@ -445,6 +814,8 @@ public final class MainActivity extends Activity {
             String time = data.optString("start_time");
             if (!time.isEmpty()) detail += "  " + time;
             if (!data.optString("activity").isEmpty()) detail += "  " + data.optString("activity");
+            if (!data.optString("weather").isEmpty()) detail += "  " + data.optString("weather");
+            if (!data.isNull("temperature")) detail += "  " + data.optString("temperature") + "℃";
             label(item, detail, 12, MUTED);
             CharSequence preview = kind.equals("note") ? noteText(data.optString("body_json")) : data.optString("note");
             if (preview.length() > 0) {
@@ -455,8 +826,18 @@ public final class MainActivity extends Activity {
             item.setContentDescription(name + "，打开编辑");
             item.setOnClickListener(v -> { if (!busy) editor(row); });
             item.setFocusable(true);
-            if ("schedule".equals(kind) && !time.isEmpty())
-                button(item, "设手机提醒", () -> tools.remindSchedule(row), false);
+            if ("task".equals(kind)) {
+                boolean done = data.optInt("done") == 1;
+                button(item, done ? "恢复待办" : "标记完成", () -> setTaskDone(row, !done), false);
+            }
+            if ("schedule".equals(kind) && !time.isEmpty()) {
+                boolean reminded = tools.reminderEnabled(row.optString("id"));
+                button(item, reminded ? "取消手机提醒" : "设手机提醒", () -> {
+                    if (reminded) tools.clearScheduleReminder(row.optString("id"));
+                    else tools.remindSchedule(row);
+                    showRecords();
+                }, false);
+            }
         }
     }
 
@@ -476,6 +857,12 @@ public final class MainActivity extends Activity {
                     } else {
                         String msg = error instanceof SyncApi.Failure ? error.getMessage() : "连接失败，请稍后重试。";
                         status.setText(msg);
+                        showSyncStatus(msg);
+                        if (activeEditor instanceof ScheduleSheet) {
+                            ScheduleSheet sheet = (ScheduleSheet) activeEditor;
+                            sheet.pending(false);
+                            sheet.error(msg);
+                        }
                         if (editing) Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                     }
                 });
@@ -491,8 +878,14 @@ public final class MainActivity extends Activity {
             String id = row.optString("id");
             JSONObject known = records.get(id);
             if (known != null && known.optLong("revision") > row.optLong("revision")) continue;
-            if (row.isNull("data")) records.remove(id);
-            else records.put(id, row);
+            if (row.isNull("data")) {
+                records.remove(id);
+                if ("schedule".equals(row.optString("kind"))) tools.clearScheduleReminder(id);
+            } else {
+                records.put(id, row);
+                if ("schedule".equals(row.optString("kind")) && tools.reminderEnabled(id))
+                    tools.refreshScheduleReminder(id, row.optJSONObject("data"));
+            }
         }
     }
 
@@ -528,7 +921,9 @@ public final class MainActivity extends Activity {
         if (visible) status.setText("正在同步…");
         run(() -> fetchPages(null), result -> {
             consume(result);
-            if (!authenticating && section != 3 && (visible || result.optJSONArray("rows").length() > 0))
+            showSyncStatus("上次同步 " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MM-dd HH:mm")) +
+                    " · " + records.size() + " 条记录");
+            if (!authenticating && section < 3 && (visible || result.optJSONArray("rows").length() > 0))
                 showRecords();
             else if (visible && section == 3) status.setText("已与云端同步");
         });
@@ -541,11 +936,15 @@ public final class MainActivity extends Activity {
 
     private void clearSession(String message) {
         if (activeEditor != null) activeEditor.dismiss();
+        session.clear();
+        api = null;
         token = "";
         username = "";
         cursor = 0;
         records.clear();
-        showLogin(false, message);
+        friends.reset();
+        showSyncStatus("等待首次同步");
+        if (!isAiScreen() && !isWorkspaceScreen()) showLogin(false, message);
     }
 
     private void editor(JSONObject row) {
@@ -553,6 +952,10 @@ public final class MainActivity extends Activity {
         JSONObject existing = row == null ? new JSONObject() : row.optJSONObject("data");
         String identifier = row == null ? UUID.randomUUID().toString().replace("-", "") : row.optString("id");
         long[] revision = {row == null ? 0 : row.optLong("revision")};
+        if ("schedule".equals(kind)) {
+            scheduleEditor(row, existing, identifier, revision);
+            return;
+        }
         LinearLayout form = column();
         form.setPadding(dp(18), 0, dp(18), dp(12));
         ScrollView scroller = new ScrollView(this);
@@ -562,21 +965,26 @@ public final class MainActivity extends Activity {
                 kind.equals("mood") ? "mood" : "title"), 1, false);
         EditText detail = null;
         EditText subfield = null;
+        EditText moodWeather = null;
+        EditText moodTemperature = null;
         android.widget.CheckBox done = null;
         if ("task".equals(kind)) {
             done = new android.widget.CheckBox(this);
             done.setText("已完成");
             done.setChecked(existing.optInt("done") == 1);
             form.addView(done);
-        } else if ("schedule".equals(kind) || "mood".equals(kind)) {
-            boolean schedule = "schedule".equals(kind);
-            String key = schedule ? "start_time" : "activity";
-            subfield = field(form, schedule ? "开始时间（HH:MM，可留空）" : "活动", existing.optString(key), 1, false);
-            detail = field(form, "备注", existing.optString("note"), 1, true);
-            if ("mood".equals(kind)) {
-                button(form, "选择心情", () -> new AlertDialog.Builder(this).setTitle("今天感觉如何")
-                        .setItems(tools.moods(), (alert, index) -> title.setText(tools.moods()[index])).show(), false);
-            }
+        } else if ("mood".equals(kind)) {
+            subfield = field(form, "活动", existing.optString("activity"), InputType.TYPE_CLASS_TEXT, false);
+            moodWeather = field(form, "天气", existing.optString("weather"), InputType.TYPE_CLASS_TEXT, false);
+            moodTemperature = field(form, "气温（℃，可留空）",
+                    existing.isNull("temperature") ? "" : existing.optString("temperature"),
+                    InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED | InputType.TYPE_NUMBER_FLAG_DECIMAL, false);
+            detail = field(form, "备注", existing.optString("note"), InputType.TYPE_CLASS_TEXT, true);
+            button(form, "选择心情", () -> {
+                String[] choices = tools.moods();
+                new AlertDialog.Builder(this).setTitle("今天感觉如何")
+                        .setItems(choices, (alert, index) -> title.setText(choices[index])).show();
+            }, false);
         } else {
             detail = field(form, "正文", "", 1, true);
             detail.setText(noteText(existing.optString("body_json")), TextView.BufferType.EDITABLE);
@@ -584,18 +992,23 @@ public final class MainActivity extends Activity {
             LinearLayout formatting = row(form);
             button(formatting, "粗体", () -> formatSelection(noteEditor, "bold", true), false);
             button(formatting, "斜体", () -> formatSelection(noteEditor, "italic", true), false);
-            button(formatting, "高亮", () -> formatSelection(noteEditor, "highlight", "#F9E3AB"), false);
+            button(formatting, "高亮", () -> noteHighlight(noteEditor), false);
+            LinearLayout font = row(form);
+            button(font, "字号", () -> noteSize(noteEditor), false);
+            button(font, "字体", () -> noteFont(noteEditor), false);
         }
         final EditText finalDetail = detail;
         final EditText finalSubfield = subfield;
+        final EditText finalWeather = moodWeather;
+        final EditText finalTemperature = moodTemperature;
         final android.widget.CheckBox finalDone = done;
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(row == null ? "新建" + LABELS[category] : "编辑记录")
                 .setView(scroller).setNegativeButton("取消", null).setPositiveButton("保存", null);
         if (row != null) builder.setNeutralButton("删除", null);
-        AlertDialog dialog = activeEditor = builder.create();
+        AlertDialog dialog = builder.create();
+        activeEditor = dialog;
         editing = true;
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.setOnDismissListener(v -> {
             activeEditor = null;
             editing = false;
@@ -618,18 +1031,11 @@ public final class MainActivity extends Activity {
                         data.put("completed_at", !checked ? JSONObject.NULL :
                                 completed instanceof String ? completed : now);
                         break;
-                    case "schedule":
-                        data.put("title", text).put("note", value(finalDetail));
-                        String time = value(finalSubfield).trim();
-                        if (!time.isEmpty() && !time.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]")) {
-                            throw new IllegalArgumentException("时间格式应为 HH:MM");
-                        }
-                        data.put("start_time", time);
-                        break;
                     case "mood":
-                        data.put("mood", text).put("activity", value(finalSubfield))
-                                .put("note", value(finalDetail)).put("weather", data.optString("weather", ""))
-                                .put("temperature", data.has("temperature") ? data.get("temperature") : JSONObject.NULL);
+                        String temperature = value(finalTemperature).trim();
+                        data.put("mood", text).put("activity", value(finalSubfield)).put("note", value(finalDetail))
+                                .put("weather", value(finalWeather).trim()).put("temperature",
+                                        temperature.isEmpty() ? JSONObject.NULL : Double.parseDouble(temperature));
                         break;
                     default:
                         data.put("title", text).put("updated_at", now)
@@ -647,7 +1053,81 @@ public final class MainActivity extends Activity {
                         .setPositiveButton("删除", (d, w) -> save(identifier, revision, kind, null, dialog)).show());
     }
 
-    private void save(String identifier, long[] revision, String kind, JSONObject data, AlertDialog dialog) {
+    private void noteHighlight(EditText editor) {
+        String[] names = {"暖黄", "浅绿", "浅粉", "浅蓝", "清除"};
+        String[] colors = {"#F9E3AB", "#D4EBCE", "#F3D5DD", "#D6E7FB", ""};
+        new AlertDialog.Builder(this).setTitle("高亮颜色").setItems(names,
+                (dialog, which) -> formatSelection(editor, "highlight", colors[which])).show();
+    }
+
+    private void noteSize(EditText editor) {
+        String[] names = {"12", "15", "18", "22", "28"};
+        new AlertDialog.Builder(this).setTitle("字号").setItems(names,
+                (dialog, which) -> formatSelection(editor, "size", Integer.parseInt(names[which]))).show();
+    }
+
+    private void noteFont(EditText editor) {
+        String[] names = {"系统默认", "衬线", "等宽"};
+        String[] values = {"", "serif", "monospace"};
+        new AlertDialog.Builder(this).setTitle("字体").setItems(names,
+                (dialog, which) -> formatSelection(editor, "family", values[which])).show();
+    }
+
+    private void setTaskDone(JSONObject row, boolean done) {
+        if (busy) return;
+        try {
+            JSONObject data = new JSONObject(row.getJSONObject("data").toString());
+            data.put("done", done ? 1 : 0).put("completed_at", done ?
+                    LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) : JSONObject.NULL);
+            save(row.getString("id"), new long[]{row.getLong("revision")}, "task", data, null);
+        } catch (Exception error) {
+            Toast.makeText(this, "待办状态无法更新", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void scheduleEditor(JSONObject row, JSONObject existing, String id, long[] revision) {
+        LocalDate initial = section == 1 ? day : LocalDate.now();
+        ScheduleSheet sheet = new ScheduleSheet(this, existing, initial, row != null,
+                tools.reminderEnabled(id), (date, time, name, note, remind) -> {
+            if (busy) return;
+            try {
+                JSONObject data = new JSONObject().put("title", name).put("note", note)
+                        .put("local_date", date.toString()).put("start_time", time == null ? "" : time.format(
+                                DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)))
+                        .put("created_at", existing.optString("created_at",
+                                LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)));
+                ScheduleSheet current = (ScheduleSheet) activeEditor;
+                current.pending(true);
+                save(id, revision, "schedule", data, current, () -> {
+                    if (remind) tools.setScheduleReminder(id, data);
+                    else tools.clearScheduleReminder(id);
+                    if (section == 1) day = date;
+                });
+            } catch (Exception error) {
+                if (activeEditor instanceof ScheduleSheet) {
+                    ((ScheduleSheet) activeEditor).pending(false);
+                    ((ScheduleSheet) activeEditor).error("日程无法保存");
+                }
+            }
+        }, () -> new AlertDialog.Builder(this).setTitle("删除这条日程？")
+                .setMessage("删除会同步到其他设备。").setNegativeButton("取消", null)
+                .setPositiveButton("删除", (dialog, which) ->
+                        save(id, revision, "schedule", null, activeEditor, () -> tools.clearScheduleReminder(id)))
+                .show());
+        activeEditor = sheet;
+        editing = true;
+        sheet.setOnDismissListener(dialog -> {
+            activeEditor = null;
+            editing = false;
+        });
+        sheet.show();
+    }
+
+    private void save(String identifier, long[] revision, String kind, JSONObject data, Dialog dialog) {
+        save(identifier, revision, kind, data, dialog, () -> {});
+    }
+
+    private void save(String identifier, long[] revision, String kind, JSONObject data, Dialog dialog, Runnable saved) {
         if (busy) return;
         try {
             JSONObject change = new JSONObject().put("id", identifier)
@@ -656,18 +1136,24 @@ public final class MainActivity extends Activity {
             run(() -> fetchPages(change), result -> {
                 consume(result);
                 long conflictRevision = result.optLong("conflict_revision", -1);
-                if (conflictRevision >= 0) {
+                if (dialog instanceof ScheduleSheet) ((ScheduleSheet) dialog).pending(false);
+                if (conflictRevision >= 0 && dialog == null) {
+                    Toast.makeText(this, "这条记录已更新，请重试", Toast.LENGTH_SHORT).show();
+                    showRecords();
+                } else if (conflictRevision >= 0) {
                     new AlertDialog.Builder(this).setTitle("这条记录已在另一台设备更新")
                             .setMessage("你的编辑还在。可查看云端版本，或保留当前内容重新保存。")
                             .setNegativeButton("保留我的编辑", (d, w) -> revision[0] = conflictRevision)
                             .setPositiveButton("查看云端版本", (d, w) -> { dialog.dismiss(); showRecords(); })
                             .show();
                 } else {
-                    dialog.dismiss();
+                    if (dialog != null) dialog.dismiss();
+                    saved.run();
                     showRecords();
                 }
             });
         } catch (Exception error) {
+            if (dialog instanceof ScheduleSheet) ((ScheduleSheet) dialog).pending(false);
             Toast.makeText(this, "记录无法保存", Toast.LENGTH_LONG).show();
         }
     }

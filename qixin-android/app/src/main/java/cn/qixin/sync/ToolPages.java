@@ -6,6 +6,8 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.PendingIntent;
 import android.app.TimePickerDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -16,15 +18,21 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.location.Location;
+import android.location.LocationManager;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.Html;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -45,6 +53,7 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,8 +63,12 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class ToolPages {
+    static final int MOCK_LOCATION_CHECK = 35;
+    private TextView pendingLocationCheck;
     private final MainActivity app;
     private final JSONObject catalog;
     private final SharedPreferences preferences;
@@ -67,7 +80,7 @@ final class ToolPages {
     private String activity = "阅读";
     private String weatherTag = "晴";
     private String summary = "";
-    private int countdownGeneration;
+    private Runnable focusTick;
     private boolean closed;
 
     ToolPages(MainActivity app) {
@@ -99,13 +112,140 @@ final class ToolPages {
         return quotes.optJSONObject(index);
     }
 
+    private JSONObject customMoods() {
+        try { return new JSONObject(preferences.getString("custom-moods", "{}")); }
+        catch (Exception error) { return new JSONObject(); }
+    }
+
     String[] moods() {
-        JSONObject definitions = catalog.optJSONObject("moods");
-        if (definitions == null) return new String[]{"平静", "开心", "疲惫"};
         List<String> names = new ArrayList<>();
-        Iterator<String> keys = definitions.keys();
-        while (keys.hasNext()) names.add(keys.next());
+        JSONObject defaults = catalog.optJSONObject("moods");
+        if (defaults == null) {
+            names.add("平静");
+            names.add("开心");
+            names.add("疲惫");
+        } else {
+            defaults.keys().forEachRemaining(names::add);
+        }
+        customMoods().keys().forEachRemaining(names::add);
         return names.toArray(new String[0]);
+    }
+
+    int moodColor(String name) {
+        JSONObject defaults = catalog.optJSONObject("moods");
+        JSONObject match = defaults == null ? null : defaults.optJSONObject(name);
+        String color = match == null ? customMoods().optString(name, "#E4EEDF") : match.optString("soft", "#E4EEDF");
+        try { return Color.parseColor(color); }
+        catch (IllegalArgumentException error) { return 0xffe4eedf; }
+    }
+
+    boolean showHome(String key) { return preferences.getBoolean("home-" + key, true); }
+
+    private void homeSettings() {
+        start("首页显示", "选择首页显示的卡片");
+        LinearLayout card = app.card(app.page());
+        String[] keys = {"reading", "agenda", "weather", "inbox"};
+        String[] labels = {"今日一签", "下一件事", "本地天气", "待办收件箱"};
+        for (int i = 0; i < keys.length; i++) {
+            String key = keys[i];
+            android.widget.Switch toggle = new android.widget.Switch(app);
+            toggle.setText(labels[i]);
+            toggle.setTextColor(MainActivity.INK);
+            toggle.setMinHeight(app.dp(49));
+            toggle.setChecked(showHome(key));
+            toggle.setOnCheckedChangeListener((button, checked) ->
+                    preferences.edit().putBoolean("home-" + key, checked).apply());
+            card.addView(toggle);
+        }
+        app.button(card, "恢复默认显示", () -> {
+            SharedPreferences.Editor edit = preferences.edit();
+            for (String key : keys) edit.remove("home-" + key);
+            edit.apply();
+            homeSettings();
+        }, false);
+    }
+
+    private void manageMoods() {
+        start("自定义心情", "最多添加 3 个心情，可用于日历记录");
+        LinearLayout card = app.card(app.page());
+        JSONObject custom = customMoods();
+        Iterator<String> names = custom.keys();
+        while (names.hasNext()) {
+            String name = names.next();
+            LinearLayout line = app.row(card);
+            TextView text = app.label(line, name, 15, MainActivity.INK);
+            text.setBackground(app.background(moodColor(name), 10));
+            text.setPadding(app.dp(10), app.dp(8), app.dp(10), app.dp(8));
+            text.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            app.button(line, "移除", () -> {
+                custom.remove(name);
+                preferences.edit().putString("custom-moods", custom.toString()).apply();
+                manageMoods();
+            }, false);
+        }
+        if (custom.length() < 3) app.button(card, "添加心情", () -> {
+            EditText input = new EditText(app);
+            input.setSingleLine(true);
+            input.setHint("心情名称");
+            input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(18)});
+            new AlertDialog.Builder(app).setTitle("添加心情").setView(input)
+                    .setNegativeButton("取消", null).setPositiveButton("选颜色", (dialog, which) -> {
+                        String name = MainActivity.value(input).trim();
+                        if (name.isEmpty() || java.util.Arrays.asList(moods()).contains(name)) {
+                            toast("请输入一个新的心情名称");
+                            return;
+                        }
+                        String[] colors = {"#DDEDEA", "#E9E0F5", "#F6E3DE", "#F6EDCC", "#DFE9F8"};
+                        choose("心情颜色", new String[]{"薄荷绿", "浅紫", "萱草粉", "浅金", "雾蓝"}, selected -> {
+                            int index = java.util.Arrays.asList("薄荷绿", "浅紫", "萱草粉", "浅金", "雾蓝").indexOf(selected);
+                            try { custom.put(name, colors[index]); }
+                            catch (Exception ignored) { return; }
+                            preferences.edit().putString("custom-moods", custom.toString()).apply();
+                            manageMoods();
+                        });
+                    }).show();
+        }, true);
+    }
+
+    private JSONArray inbox() {
+        try { return new JSONArray(preferences.getString("inbox", "[]")); }
+        catch (Exception error) { return new JSONArray(); }
+    }
+
+    void inboxCard(LinearLayout parent) {
+        LinearLayout card = app.card(parent);
+        app.title(card, "待办收件箱");
+        JSONArray drafts = inbox();
+        if (drafts.length() == 0) app.label(card, "随手记一条，稍后再安排。", 14, MainActivity.MUTED);
+        for (int i = 0; i < drafts.length(); i++) {
+            String text = drafts.optString(i);
+            int index = i;
+            app.label(card, text, 16, MainActivity.INK);
+            LinearLayout actions = app.row(card);
+            app.button(actions, "移入今日待办", () -> app.moveDraft(text, () -> removeDraft(index)), true);
+            app.button(actions, "移除草稿", () -> { removeDraft(index); app.showRecords(); }, false);
+        }
+        app.button(card, "随手记一下", () -> {
+            EditText input = new EditText(app);
+            input.setSingleLine(true);
+            input.setHint("想记住什么？");
+            input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(500)});
+            new AlertDialog.Builder(app).setTitle("随手记一下").setView(input).setNegativeButton("取消", null)
+                    .setPositiveButton("保存草稿", (dialog, which) -> {
+                        String text = MainActivity.value(input).trim();
+                        JSONArray current = inbox();
+                        if (text.isEmpty()) return;
+                        if (current.length() >= 30) { toast("收件箱已满，请先整理草稿"); return; }
+                        preferences.edit().putString("inbox", current.put(text).toString()).apply();
+                        app.showRecords();
+                    }).show();
+        }, false);
+    }
+
+    private void removeDraft(int index) {
+        JSONArray drafts = inbox();
+        drafts.remove(index);
+        preferences.edit().putString("inbox", drafts.toString()).apply();
     }
 
     void menu() {
@@ -114,11 +254,174 @@ final class ToolPages {
         app.title(daily, "日常");
         pair(daily, "情境歌单", this::music, "吃什么转盘", this::wheel);
         pair(daily, "专注计时", this::focus, "情绪周报", this::report);
-        pair(daily, "学院新闻", this::news, "本地天气", this::weather);
+        pair(daily, "学院公告", this::news, "天气", this::weather);
+        app.button(daily, "模拟定位", this::mockLocation, false);
         LinearLayout setup = app.card(app.page());
         app.title(setup, "数据与设置");
         app.label(setup, app.signedIn() ? app.person() + " · 设备同步已连接" : "登录后可同步四类记录", 14, MainActivity.MUTED);
         app.button(setup, "打开设置", this::settings, true);
+    }
+
+    private void mockLocation() {
+        start("模拟定位", "自选坐标并通过 Android 模拟位置。");
+        LinearLayout card = app.card(app.page());
+        TextView status = app.label(card, MockLocationService.status(), 15, MainActivity.INK);
+        app.label(card, "首次使用时，请在开发者选项的「选择模拟位置信息应用」中选择栖心，并打开系统定位。",
+                14, MainActivity.MUTED);
+        app.button(card, "打开开发者选项", () -> {
+            try {
+                app.startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+            } catch (android.content.ActivityNotFoundException error) {
+                Toast.makeText(app, "请从手机设置中打开开发者选项。", Toast.LENGTH_LONG).show();
+            }
+        }, false);
+
+        int number = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED;
+        EditText name = app.field(card, "地点名称（选填）", preferences.getString("mock-name", ""), InputType.TYPE_CLASS_TEXT, false);
+        EditText latitude = app.field(card, "纬度（−90 至 90）", preferences.getString("mock-latitude", "32.0603"), number, false);
+        EditText longitude = app.field(card, "经度（−180 至 180）", preferences.getString("mock-longitude", "118.7969"), number, false);
+        LinearLayout presets = app.row(card);
+        app.button(presets, "南京", () -> setMockFields(name, latitude, longitude, "南京", "32.0603", "118.7969"), false);
+        app.button(presets, "北京", () -> setMockFields(name, latitude, longitude, "北京", "39.9042", "116.4074"), false);
+        app.button(presets, "上海", () -> setMockFields(name, latitude, longitude, "上海", "31.2304", "121.4737"), false);
+
+        Button enable = app.button(card, "开启模拟", () -> {
+            double lat = mockCoordinate(latitude, 90);
+            double lon = mockCoordinate(longitude, 180);
+            if (!Double.isFinite(lat) || !Double.isFinite(lon)) return;
+            String place = MainActivity.value(name).trim();
+            preferences.edit().putString("mock-name", place).putString("mock-latitude", Double.toString(lat))
+                    .putString("mock-longitude", Double.toString(lon)).apply();
+            Intent intent = new Intent(app, MockLocationService.class).setAction(MockLocationService.START)
+                    .putExtra("name", place).putExtra("latitude", lat).putExtra("longitude", lon);
+            try {
+                app.startForegroundService(intent);
+            } catch (IllegalStateException | SecurityException error) {
+                status.setText("系统暂时无法启动模拟定位，请返回此页面后重试。");
+            }
+        }, true);
+        Button stop = app.button(card, "停止模拟", () -> app.stopService(new Intent(app, MockLocationService.class)), false);
+        app.button(card, "在地图打开坐标", () -> {
+            double lat = mockCoordinate(latitude, 90);
+            double lon = mockCoordinate(longitude, 180);
+            if (!Double.isFinite(lat) || !Double.isFinite(lon)) return;
+            String coordinates = lat + "," + lon;
+            Uri point = Uri.parse("geo:" + coordinates + "?q=" + Uri.encode(coordinates));
+            try {
+                app.startActivity(new Intent(Intent.ACTION_VIEW, point));
+            } catch (android.content.ActivityNotFoundException error) {
+                Toast.makeText(app, "此设备没有可打开坐标的地图应用。", Toast.LENGTH_LONG).show();
+            }
+        }, false);
+        app.label(card, "切到其他应用后仍会继续。可在这里停止，允许栖心通知后也可从通知栏停止。划掉栖心任务会停止模拟。",
+                14, MainActivity.MUTED);
+        Runnable render = () -> {
+            status.setText(MockLocationService.status());
+            enable.setText(MockLocationService.running() ? "应用新坐标" : "开启模拟");
+            stop.setEnabled(MockLocationService.running());
+        };
+        status.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) { MockLocationService.observeStatus(render); }
+            @Override public void onViewDetachedFromWindow(View view) { MockLocationService.removeStatusObserver(render); }
+        });
+        if (status.isAttachedToWindow()) MockLocationService.observeStatus(render);
+
+        LinearLayout check = app.card(app.page());
+        app.title(check, "系统定位自检");
+        app.label(check, "读取手机系统最近一次定位。结果不包含你的实际坐标。", 14, MainActivity.MUTED);
+        TextView checkOutput = app.label(check, "", 14, MainActivity.INK);
+        app.button(check, "读取系统定位", () -> checkMockLocation(checkOutput), true);
+        app.button(check, "复制自检结果", () -> {
+            if (checkOutput.length() == 0) {
+                Toast.makeText(app, "请先读取系统定位。", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ClipboardManager clipboard = app.getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("栖心系统定位自检", checkOutput.getText()));
+            Toast.makeText(app, "已复制自检结果。", Toast.LENGTH_SHORT).show();
+        }, false);
+    }
+
+    private void checkMockLocation(TextView output) {
+        if (app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            pendingLocationCheck = output;
+            app.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, MOCK_LOCATION_CHECK);
+            return;
+        }
+        showMockLocationCheck(output);
+    }
+
+    void onMockLocationPermissionResult() {
+        TextView output = pendingLocationCheck;
+        pendingLocationCheck = null;
+        if (output == null || !output.isAttachedToWindow()) return;
+        if (app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            showMockLocationCheck(output);
+        } else {
+            output.setText("系统定位读取权限未开启。可在手机设置的栖心权限中开启，再点击自检。");
+        }
+    }
+
+    private void showMockLocationCheck(TextView output) {
+        LocationManager locations = app.getSystemService(LocationManager.class);
+        boolean precise = app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean running = MockLocationService.running();
+        double latitude = Double.parseDouble(preferences.getString("mock-latitude", "32.0603"));
+        double longitude = Double.parseDouble(preferences.getString("mock-longitude", "118.7969"));
+        StringBuilder report = new StringBuilder("Android ").append(Build.VERSION.RELEASE)
+                .append(" · 读取权限 ").append(precise ? "精确" : "大致")
+                .append("\n开发者模拟授权 · ").append(MockLocationService.authorized(app) ? "已授权" : "未授权")
+                .append("\n栖心模拟服务 · ").append(running ? "运行中" : "已停止");
+        report.append("\nGPS · ").append(mockSample(locations, LocationManager.GPS_PROVIDER, running, precise, latitude, longitude))
+                .append("\n网络 · ").append(mockSample(locations, LocationManager.NETWORK_PROVIDER, running, precise, latitude, longitude))
+                .append("\n系统融合 · ").append(mockSample(locations, LocationManager.FUSED_PROVIDER, running, precise, latitude, longitude));
+        try {
+            boolean enabled = app.getPackageManager().getApplicationInfo("com.google.android.gms", 0).enabled;
+            report.append("\nGoogle Play 服务 · ").append(enabled ? "已启用" : "已停用");
+        } catch (PackageManager.NameNotFoundException error) {
+            report.append("\nGoogle Play 服务 · 未安装");
+        }
+        output.setText(report);
+    }
+
+    private static String mockSample(LocationManager manager, String provider, boolean running, boolean precise,
+                                     double latitude, double longitude) {
+        try {
+            Location sample = manager.getLastKnownLocation(provider);
+            if (sample == null) return "无最近定位";
+            long age = Math.max(0, (SystemClock.elapsedRealtimeNanos() - sample.getElapsedRealtimeNanos()) / 1000000000L);
+            boolean mock = Build.VERSION.SDK_INT >= 31 ? sample.isMock() : sample.isFromMockProvider();
+            String result = (mock ? "模拟位置" : "非模拟位置") + " · " + age + " 秒前";
+            if (running && mock && precise && age <= 10) {
+                float[] distance = new float[1];
+                Location.distanceBetween(latitude, longitude, sample.getLatitude(), sample.getLongitude(), distance);
+                result += distance[0] <= 30 ? " · 与设定点一致" : " · 与设定点不一致";
+            }
+            return result;
+        } catch (IllegalArgumentException error) {
+            return "系统未提供此来源";
+        } catch (SecurityException error) {
+            return "当前权限无法读取";
+        }
+    }
+
+    private static void setMockFields(EditText name, EditText latitude, EditText longitude,
+                                      String place, String lat, String lon) {
+        name.setText(place);
+        latitude.setText(lat);
+        longitude.setText(lon);
+    }
+
+    private static double mockCoordinate(EditText field, double limit) {
+        try {
+            double value = Double.parseDouble(MainActivity.value(field).trim().replace(',', '.'));
+            if (MockLocationService.validCoordinate(value, limit)) return value;
+        } catch (NumberFormatException ignored) { }
+        field.setError("请输入 −" + (int) limit + " 至 " + (int) limit + " 之间的十进制坐标");
+        return Double.NaN;
     }
 
     private void pair(LinearLayout parent, String first, Runnable action, String second, Runnable other) {
@@ -128,25 +431,69 @@ final class ToolPages {
     }
 
     private void start(String title, String subtitle) {
-        countdownGeneration++;
         app.toolScreen(title, subtitle);
         app.button(app.page(), "‹ 返回工具", this::menu, false);
     }
 
     void settings() {
-        start("数据与设置", "阅读显示和账号状态");
+        start("数据与设置", "账号、显示和应用更新");
         LinearLayout account = app.card(app.page());
-        app.title(account, "账号与同步");
-        app.label(account, app.signedIn() ? app.person() : "当前以访客身份浏览", 16, MainActivity.INK);
-        if (app.signedIn()) pair(account, "立即同步", app::syncNow, "退出账号", app::logout);
-        else app.button(account, "登录或注册", app::login, true);
+        app.title(account, "账号与设备同步");
+        if (app.signedIn()) {
+            app.label(account, app.person(), 16, MainActivity.INK);
+            app.label(account, app.serverOrigin(), 13, MainActivity.MUTED);
+            app.bindSyncStatus(app.label(account, "", 13, MainActivity.MUTED));
+            pair(account, "立即同步", app::syncNow, "退出账号", app::logout);
+        } else {
+            app.label(account, "使用电脑端的账号，双向同步待办、日程、心情与随笔。", 14, MainActivity.MUTED);
+            app.button(account, "连接云服务器并登录", app::login, true);
+        }
         LinearLayout reading = app.card(app.page());
-        app.title(reading, "阅读字号");
+        app.title(reading, "阅读与显示");
         LinearLayout sizes = app.row(reading);
         for (int percent : new int[]{100, 115, 130}) {
             app.button(sizes, percent + "%", () -> app.scale(percent), percent == 100);
         }
+        pair(reading, "首页显示", this::homeSettings, "自定义心情", this::manageMoods);
+        pair(reading, "更换背景", app::pickBackground, "恢复默认背景", app::resetBackground);
         app.button(reading, "配置天气地点", this::weatherLocation, false);
+        LinearLayout updates = app.card(app.page());
+        app.title(updates, "应用更新");
+        String version;
+        try { version = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException error) { version = ""; }
+        String installed = version;
+        TextView update = app.label(updates, "当前版本 " + version, 14, MainActivity.MUTED);
+        pair(updates, "检查更新", () -> checkUpdate(installed, update), "GitHub 发行页", () -> open(GithubUpdate.RELEASES));
+    }
+
+    private void checkUpdate(String installed, TextView label) {
+        if (Boolean.TRUE.equals(label.getTag())) return;
+        label.setTag(true);
+        label.setText("正在检查 GitHub 更新…");
+        load(() -> {
+            JSONObject latest = getJson(GithubUpdate.LATEST_API);
+            String version = latest.getString("tag_name");
+            return new JSONObject().put("version", version).put("apk", GithubUpdate.apk(latest))
+                    .put("newer", GithubUpdate.isNewer(version, installed));
+        }, result -> {
+            label.setTag(false);
+            if (!label.isAttachedToWindow()) return;
+            String version = result.optString("version");
+            String apk = result.optString("apk");
+            if (!result.optBoolean("newer")) label.setText("当前 " + installed + " · GitHub 最新 " + version);
+            else if (apk.isEmpty()) label.setText(version + " 暂无 Android 安装包");
+            else {
+                label.setText("发现新版本 " + version);
+                new AlertDialog.Builder(app).setTitle("栖心 " + version)
+                        .setMessage("在浏览器中下载正式安装包，按系统提示安装。")
+                        .setNegativeButton("稍后", null)
+                        .setPositiveButton("下载 APK", (dialog, which) -> open(apk)).show();
+            }
+        }, () -> {
+            label.setTag(false);
+            label.setText("暂时无法检查更新，可在 GitHub 发行页查看。");
+        });
     }
 
     private void choose(String title, String[] choices, Consumer<String> set) {
@@ -325,43 +672,83 @@ final class ToolPages {
     }
 
     void focus() {
-        start("专注计时", "安排一段专注，给自己留一段休息。");
+        start("专注计时", "在专注和休息之间切换");
         LinearLayout card = app.card(app.page());
         TextView clock = app.label(card, "", 56, MainActivity.INK);
         clock.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
+        TextView status = app.label(card, "", 15, MainActivity.MUTED);
+        LinearLayout presets = app.row(card);
+        app.button(presets, "专注 25 分钟", () -> startFocus(25, "专注结束"), true);
+        app.button(presets, "休息 5 分钟", () -> startFocus(5, "休息结束"), false);
         LinearLayout controls = app.row(card);
-        app.button(controls, "专注 25 分钟", () -> setTimer(25, "专注结束"), true);
-        app.button(controls, "休息 5 分钟", () -> setTimer(5, "休息结束"), false);
-        app.button(card, "停止计时", () -> {
-            preferences.edit().remove("focus-deadline").apply();
+        Button pause = app.button(controls, "暂停", this::toggleFocus, true);
+        app.button(controls, "停止", () -> {
+            preferences.edit().remove("focus-deadline").remove("focus-paused-ms").apply();
             cancelReminder("focus");
-            focus();
+            refreshFocus();
         }, false);
-        updateClock(clock, countdownGeneration);
+        Runnable tick = new Runnable() {
+            private boolean wasRunning;
+
+            @Override public void run() {
+                long due = preferences.getLong("focus-deadline", 0);
+                long paused = preferences.getLong("focus-paused-ms", 0);
+                long millis = due > 0 ? Math.max(due - System.currentTimeMillis(), 0) : paused;
+                long seconds = (millis + 999) / 1000;
+                String title = preferences.getString("focus-title", "专注结束");
+                clock.setText(due == 0 && paused == 0 ? "25:00" :
+                        String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60));
+                status.setText(paused > 0 ? "已暂停" : millis > 0 ? ("休息结束".equals(title) ? "休息中" : "专注中")
+                        : due > 0 ? title : "选择专注或休息");
+                pause.setText(paused > 0 ? "继续" : "暂停");
+                controls.setVisibility(millis > 0 ? View.VISIBLE : View.GONE);
+                presets.setVisibility(millis > 0 ? View.GONE : View.VISIBLE);
+                if (wasRunning && due > 0 && millis == 0) toast(title);
+                wasRunning = due > 0 && millis > 0;
+                if (wasRunning) handler.postDelayed(this, (millis - 1) % 1000 + 1);
+            }
+        };
+        clock.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) { focusTick = tick; refreshFocus(); }
+            @Override public void onViewDetachedFromWindow(View view) {
+                handler.removeCallbacks(tick);
+                if (focusTick == tick) focusTick = null;
+            }
+        });
+        if (clock.isAttachedToWindow()) { focusTick = tick; refreshFocus(); }
     }
 
-    private void setTimer(int minutes, String message) {
-        long when = System.currentTimeMillis() + minutes * 60_000L;
-        preferences.edit().putLong("focus-deadline", when).putString("focus-title", message).apply();
-        scheduleReminder("focus", when, message, "", false);
-        focus();
+    private void startFocus(int minutes, String title) {
+        long due = System.currentTimeMillis() + minutes * 60000L;
+        setFocusDeadline(due, title);
     }
 
-    private void updateClock(TextView clock, int generation) {
-        if (generation != countdownGeneration || closed || !clock.isAttachedToWindow()) {
-            if (!closed && generation == countdownGeneration) handler.postDelayed(() -> {
-                if (clock.isAttachedToWindow()) updateClock(clock, generation);
-            }, 100);
-            return;
+    private void setFocusDeadline(long due, String title) {
+        preferences.edit().putLong("focus-deadline", due).putString("focus-title", title).remove("focus-paused-ms").apply();
+        scheduleReminder("focus", due, title, "", false);
+        refreshFocus();
+    }
+
+    private void toggleFocus() {
+        long now = System.currentTimeMillis();
+        long paused = preferences.getLong("focus-paused-ms", 0);
+        if (paused > 0) {
+            setFocusDeadline(now + paused, preferences.getString("focus-title", "专注结束"));
+        } else {
+            long remaining = preferences.getLong("focus-deadline", 0) - now;
+            if (remaining > 0) {
+                preferences.edit().remove("focus-deadline").putLong("focus-paused-ms", remaining).apply();
+                cancelReminder("focus");
+            }
+            refreshFocus();
         }
-        long due = preferences.getLong("focus-deadline", 0);
-        long remaining = Math.max(0, (due - System.currentTimeMillis() + 999) / 1000);
-        clock.setText(due == 0 ? "25:00" : String.format(Locale.ROOT, "%02d:%02d", remaining / 60, remaining % 60));
-        if (remaining > 0) handler.postDelayed(() -> updateClock(clock, generation), 250);
-        else if (due > 0) {
-            preferences.edit().remove("focus-deadline").apply();
-            toast(preferences.getString("focus-title", "计时结束"));
-        }
+    }
+
+    void suspendFocus() { if (focusTick != null) handler.removeCallbacks(focusTick); }
+
+    void refreshFocus() {
+        suspendFocus();
+        if (focusTick != null) focusTick.run();
     }
 
     void report() {
@@ -408,26 +795,73 @@ final class ToolPages {
     }
 
     void weather() {
-        start("本地天气", "来自 Open-Meteo");
-        LinearLayout card = app.card(app.page());
+        start("天气", "来自 Open-Meteo");
+        LinearLayout area = app.page();
+        LinearLayout card = app.card(area);
         String city = preferences.getString("weather-city", "南京");
         app.title(card, city);
-        TextView current = app.label(card, summary.isEmpty() ? "正在获取天气…" : summary, 24, MainActivity.INK);
+        TextView current = app.label(card, "正在获取天气…", 24, MainActivity.INK);
         app.button(card, "刷新天气", this::weather, true);
         app.button(card, "更改城市坐标", this::weatherLocation, false);
         String lat = preferences.getString("weather-lat", "32.0603");
         String lon = preferences.getString("weather-lon", "118.7969");
         load(() -> getJson("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                + "&current=temperature_2m,weather_code&timezone=auto"), data -> {
+                + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m"
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                + "&timezone=auto&forecast_days=7"), data -> {
+            if (area != app.page()) return;
             JSONObject values = data.optJSONObject("current");
             if (values == null) { current.setText("没有收到当前天气"); return; }
-            int code = values.optInt("weather_code", -1);
-            String condition = code < 0 ? "天气未知" : code == 0 ? "晴" : code < 4 ? "多云" :
-                    code < 50 ? "雾" : code >= 71 && code <= 77 || code == 85 || code == 86 ? "雪" :
-                    code >= 95 ? "雷阵雨" : "雨";
-            summary = city + " · " + condition + " · " + values.optString("temperature_2m") + " °C";
-            current.setText(summary);
-        }, () -> current.setText("天气暂不可用，可以稍后重试。"));
+            String now = condition(values.optInt("weather_code", -1)) + " · " + temperature(values.optDouble("temperature_2m"));
+            summary = city + " · " + now;
+            current.setText(now);
+            app.label(card, "体感 " + temperature(values.optDouble("apparent_temperature"))
+                    + "  ·  湿度 " + weatherNumber(values.optDouble("relative_humidity_2m"), "%")
+                    + "  ·  风速 " + weatherNumber(values.optDouble("wind_speed_10m"), " km/h"), 14, MainActivity.MUTED);
+            String observed = values.optString("time").replace('T', ' ');
+            if (!observed.isEmpty()) app.label(card, "观测时间 " + observed, 13, MainActivity.MUTED);
+            JSONObject daily = data.optJSONObject("daily");
+            if (daily != null) renderForecast(area, daily);
+        }, () -> {
+            if (area == app.page()) current.setText("天气暂不可用，可以稍后重试。");
+        });
+    }
+
+    private void renderForecast(LinearLayout area, JSONObject daily) {
+        JSONArray days = daily.optJSONArray("time");
+        JSONArray codes = daily.optJSONArray("weather_code");
+        JSONArray high = daily.optJSONArray("temperature_2m_max");
+        JSONArray low = daily.optJSONArray("temperature_2m_min");
+        JSONArray rain = daily.optJSONArray("precipitation_probability_max");
+        if (days == null || codes == null || high == null || low == null || rain == null || days.length() == 0) return;
+        LinearLayout forecast = app.card(area);
+        app.title(forecast, "未来七天");
+        for (int i = 0; i < Math.min(7, days.length()); i++) {
+            app.label(forecast, days.optString(i) + "  ·  " + condition(codes.optInt(i, -1))
+                    + "  ·  " + temperature(low.optDouble(i)) + " / " + temperature(high.optDouble(i))
+                    + "  ·  降水 " + weatherNumber(rain.optDouble(i), "%"), 14, MainActivity.INK);
+        }
+    }
+
+    private static String temperature(double value) { return weatherNumber(value, " °C"); }
+
+    private static String weatherNumber(double value, String unit) {
+        return Double.isFinite(value) ? Math.round(value) + unit : "—";
+    }
+
+    private static String condition(int code) {
+        switch (code) {
+            case 0: return "晴";
+            case 1: case 2: return "多云";
+            case 3: return "阴";
+            case 45: case 48: return "雾";
+            case 51: case 53: case 55: case 56: case 57: return "毛毛雨";
+            case 61: case 63: case 65: case 66: case 67: return "雨";
+            case 71: case 73: case 75: case 77: case 85: case 86: return "雪";
+            case 80: case 81: case 82: return "阵雨";
+            case 95: case 96: case 99: return "雷阵雨";
+            default: return "未知";
+        }
     }
 
     private void weatherLocation() {
@@ -452,43 +886,152 @@ final class ToolPages {
     }
 
     void news() {
-        start("学院新闻", "东南大学吴健雄学院公告");
+        start("学院公告", "东南大学吴健雄学院");
         LinearLayout area = app.page();
         TextView state = app.label(area, "正在同步最新公告…", 15, MainActivity.MUTED);
-        app.button(area, "重新同步", this::news, false);
+        LinearLayout actions = app.row(area);
+        app.button(actions, "重新同步", this::news, false);
+        app.button(actions, "学院官网", () -> open("https://wjx.seu.edu.cn/"), false);
         int id = app.getResources().getIdentifier("news_origin", "string", app.getPackageName());
-        if (id == 0) { state.setText("未配置新闻接入地址"); return; }
-        load(() -> getJson(app.getString(id) + "/api/news"), data -> {
+        load(() -> {
+            if (id != 0) try {
+                JSONObject cloud = getJson(app.getString(id) + "/api/news");
+                JSONArray items = cloud.optJSONArray("items");
+                if (cloud.optBoolean("live") && items != null && items.length() > 0) return cloud;
+            } catch (Exception ignored) {}
+            return officialNews();
+        }, data -> {
             if (area != app.page()) return;
             JSONArray items = data.optJSONArray("items");
-            if (items == null || items.length() == 0) { state.setText("没有可显示的公告"); return; }
-            state.setText("已同步 " + items.length() + " 条公告");
-            List<JSONObject> sorted = new ArrayList<>();
-            for(int index = 0; index < items.length(); index++) sorted.add(items.optJSONObject(index));
-            sorted.sort(Comparator.comparing((JSONObject item) -> !item.optBoolean("needs_reminder")));
-            for (JSONObject item : sorted) {
-                LinearLayout card = app.card(area);
-                app.title(card, item.optString("title"));
-                app.label(card, item.optString("kind") + " · " + item.optString("published"), 13, MainActivity.MUTED);
-                for (String field : new String[]{"when_text", "place", "signup_text", "summary"}) {
-                    String line = item.optString(field).trim();
-                    if (!line.isEmpty()) app.label(card, line, 14, MainActivity.INK);
-                }
-                LinearLayout controls = app.row(card);
-                app.button(controls, "打开原文", () -> open(item.optString("url")), true);
-                if (item.optBoolean("needs_reminder")) app.button(controls, "设报名提醒", () -> remindNews(item), false);
+            if (!data.optBoolean("live") || items == null || items.length() == 0) {
+                showNewsCache(area, state);
+                return;
             }
-        }, () -> state.setText("云端新闻暂不可用，可以稍后重试。"));
+            String stored = data.toString();
+            if (stored.length() <= 512 * 1024) preferences.edit().putString("campus-news-cache", stored).apply();
+            renderNews(area, state, data, false);
+        }, () -> showNewsCache(area, state));
+    }
+
+    private void showNewsCache(LinearLayout area, TextView state) {
+        if (area != app.page()) return;
+        String saved = preferences.getString("campus-news-cache", "");
+        try {
+            if (!saved.isEmpty() && renderNews(area, state, new JSONObject(saved), true)) return;
+        } catch (org.json.JSONException ignored) {}
+        state.setText("公告服务暂不可用，可以从学院官网查看原文。");
+    }
+
+    private boolean renderNews(LinearLayout area, TextView state, JSONObject data, boolean cached) {
+        JSONArray items = data.optJSONArray("items");
+        if (items == null || items.length() == 0) return false;
+        List<JSONObject> sorted = new ArrayList<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && !item.optString("title").isEmpty()) sorted.add(item);
+        }
+        if (sorted.isEmpty()) return false;
+        sorted.sort(Comparator.comparing((JSONObject item) -> !item.optBoolean("needs_reminder")));
+        String fetched = data.optString("fetched_at").replace('T', ' ');
+        String label = cached ? "暂时无法更新，显示缓存 " :
+                "college".equals(data.optString("source")) ? "来自学院官网首页 · " : "已同步 ";
+        state.setText(label + sorted.size()
+                + " 条公告" + (fetched.isEmpty() ? "" : "\n" + fetched));
+        for (JSONObject item : sorted) {
+            LinearLayout card = app.card(area);
+            app.title(card, item.optString("title"));
+            app.label(card, item.optString("kind") + " · " + item.optString("published"), 13, MainActivity.MUTED);
+            for (String field : new String[]{"when_text", "place", "signup_text", "summary"}) {
+                String line = item.optString(field).trim();
+                if (!line.isEmpty()) app.label(card, line, 14, MainActivity.INK);
+            }
+            LinearLayout controls = app.row(card);
+            String original = item.optString("url");
+            String signup = item.optString("signup_url");
+            if (!original.isEmpty()) app.button(controls, "打开原文", () -> open(original), true);
+            if (!signup.isEmpty() && !signup.equals(original)) app.button(controls, "报名链接", () -> open(signup), false);
+            if (item.optBoolean("needs_reminder")) app.button(controls, "设报名提醒", () -> remindNews(item), false);
+        }
+        return true;
+    }
+
+    private static JSONObject officialNews() throws Exception {
+        URI home = URI.create("https://wjx.seu.edu.cn/");
+        HttpURLConnection connection = (HttpURLConnection) home.toURL().openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(12000);
+        connection.setReadTimeout(16000);
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+        String source;
+        try (InputStream input = connection.getInputStream()) {
+            source = new String(AiApi.readLimited(input, 2 * 1024 * 1024), StandardCharsets.UTF_8);
+        } finally {
+            connection.disconnect();
+        }
+        Pattern anchor = Pattern.compile("<a\\b[^>]*href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a\\s*>",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+        Pattern dated = Pattern.compile("^(\\d{4})(?:-|\\s+)(\\d{2})-(\\d{2})\\s+(.+)$");
+        String[] categories = {"通知", "公告", "公示", "讲座", "导师交流", "报名"};
+        Matcher links = anchor.matcher(source);
+        HashSet<URI> seen = new HashSet<>();
+        List<JSONObject> found = new ArrayList<>();
+        while (links.find() && found.size() < 40) {
+            URI url;
+            try { url = home.resolve(Uri.decode(links.group(1).replace("&amp;", "&"))); }
+            catch (IllegalArgumentException error) { continue; }
+            if (!"https".equals(url.getScheme()) || !home.getHost().equals(url.getHost()) || url.getUserInfo() != null) continue;
+            String label = Html.fromHtml(links.group(2), Html.FROM_HTML_MODE_LEGACY).toString()
+                    .replace('\u00a0', ' ').replaceAll("\\s+", " ").trim();
+            Matcher entry = dated.matcher(label);
+            if (!entry.matches()) continue;
+            String title = entry.group(4);
+            for (String category : categories) if (title.contains(category)) {
+                if (seen.add(url)) found.add(new JSONObject().put("key", url.toString()).put("url", url.toString())
+                        .put("title", title).put("kind", category)
+                        .put("published", entry.group(1) + "-" + entry.group(2) + "-" + entry.group(3)));
+                break;
+            }
+        }
+        if (found.isEmpty()) throw new java.io.IOException("No matching college announcements");
+        found.sort(Comparator.comparing((JSONObject item) -> item.optString("published")).reversed());
+        return new JSONObject().put("live", true).put("source", "college")
+                .put("fetched_at", java.time.OffsetDateTime.now(ZoneId.of("Asia/Shanghai")).toString())
+                .put("items", new JSONArray(found));
     }
 
     void remindSchedule(JSONObject row) {
         JSONObject data = row.optJSONObject("data");
+        if (data != null) setScheduleReminder(row.optString("id"), data);
+    }
+
+    boolean reminderEnabled(String id) {
+        return preferences.getLong("schedule-alert-" + id, 0) > System.currentTimeMillis();
+    }
+
+    void setScheduleReminder(String id, JSONObject data) { setScheduleReminder(id, data, true); }
+
+    void refreshScheduleReminder(String id, JSONObject data) { setScheduleReminder(id, data, false); }
+
+    private void setScheduleReminder(String id, JSONObject data, boolean feedback) {
         try {
-            long when = LocalDate.parse(data.optString("local_date")).atTime(LocalTime.parse(data.optString("start_time")))
+            long due = LocalDate.parse(data.optString("local_date")).atTime(LocalTime.parse(data.optString("start_time")))
                     .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-            if (when <= System.currentTimeMillis()) { toast("日程开始时间已过"); return; }
-            scheduleReminder("schedule-" + row.optString("id"), when, data.optString("title"), "", true);
-        } catch (Exception error) { toast("请先给日程填写开始时间"); }
+            if (due <= System.currentTimeMillis()) {
+                clearScheduleReminder(id);
+                if (feedback) toast("日程开始时间已过");
+                return;
+            }
+            scheduleReminder("schedule-" + id, due, data.optString("title"), "", feedback);
+            preferences.edit().putLong("schedule-alert-" + id, due).apply();
+        } catch (Exception error) {
+            if (!feedback) clearScheduleReminder(id);
+            else toast("请先选择一个有效的开始时间");
+        }
+    }
+
+    void clearScheduleReminder(String id) {
+        preferences.edit().remove("schedule-alert-" + id).apply();
+        cancelReminder("schedule-" + id);
     }
 
     private void remindNews(JSONObject item) {
@@ -505,16 +1048,16 @@ final class ToolPages {
                 now.getYear(), now.getMonthValue()-1, now.getDayOfMonth()).show();
     }
 
-    private PendingIntent alarmIntent(String id, String title, String link) {
+    private PendingIntent alarmIntent(String id, String title, String link, long due, int flags) {
         Intent intent = new Intent(app, ReminderReceiver.class).setData(Uri.parse("qixin://reminder/" + Uri.encode(id)));
-        intent.putExtra("title", title).putExtra("link", link);
+        intent.putExtra("title", title).putExtra("link", link).putExtra("deadline", due);
         return PendingIntent.getBroadcast(app, id.hashCode(), intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                flags | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private void scheduleReminder(String id, long when, String title, String link, boolean feedback) {
         AlarmManager alarms = app.getSystemService(AlarmManager.class);
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, alarmIntent(id,title,link));
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, alarmIntent(id, title, link, when, PendingIntent.FLAG_UPDATE_CURRENT));
         if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             app.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
@@ -523,7 +1066,11 @@ final class ToolPages {
     }
 
     private void cancelReminder(String id) {
-        app.getSystemService(AlarmManager.class).cancel(alarmIntent(id, "", ""));
+        PendingIntent pending = alarmIntent(id, "", "", 0, PendingIntent.FLAG_NO_CREATE);
+        if (pending != null) {
+            app.getSystemService(AlarmManager.class).cancel(pending);
+            pending.cancel();
+        }
     }
 
     private void open(String address) {
@@ -550,6 +1097,10 @@ final class ToolPages {
     private static JSONObject getJson(String url) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
         conn.setInstanceFollowRedirects(false);
+        if (GithubUpdate.LATEST_API.equals(url)) {
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", "Qixin-Android");
+        }
         conn.setConnectTimeout(12000);
         conn.setReadTimeout(16000);
         try (InputStream input = conn.getInputStream()) {

@@ -32,19 +32,32 @@ final class SyncApi {
     }
 
     JSONObject post(String path, JSONObject data, String token) throws Exception {
+        return request(path, data, token);
+    }
+
+    void checkConnection() throws Exception {
+        JSONObject status = request("/healthz", null, "");
+        if (!"ok".equals(status.optString("status")) || !"qixin-sync".equals(status.optString("service"))) {
+            throw new IOException("该地址没有运行栖心同步服务");
+        }
+    }
+
+    private JSONObject request(String path, JSONObject data, String token) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) URI.create(origin + path).toURL().openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(12000);
         connection.setReadTimeout(20000);
-        connection.setRequestMethod("POST");
-        connection.setRequestProperty("Content-Type", "application/json");
         if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
-        byte[] body = data.toString().getBytes(StandardCharsets.UTF_8);
-        connection.setFixedLengthStreamingMode(body.length);
-        connection.setDoOutput(true);
         try {
-            try (java.io.OutputStream output = connection.getOutputStream()) {
-                output.write(body);
+            if (data != null) {
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Content-Type", "application/json");
+                byte[] body = data.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(body.length);
+                connection.setDoOutput(true);
+                try (java.io.OutputStream output = connection.getOutputStream()) {
+                    output.write(body);
+                }
             }
             int status = connection.getResponseCode();
             boolean valid = status >= 200 && status < 300;

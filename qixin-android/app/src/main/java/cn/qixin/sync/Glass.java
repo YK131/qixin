@@ -14,16 +14,19 @@ import android.view.View;
 import android.widget.LinearLayout;
 
 import java.io.InputStream;
+import java.io.File;
 
 final class Glass {
     private final Bitmap backdrop;
+    private final boolean custom;
     private final Bitmap blurred;
     private final int[] origin = new int[2];
     private View wallpaper;
 
     Glass(Context context) {
-        Bitmap image = null;
-        try (InputStream input = context.getAssets().open("lake_dawn.png")) {
+        Bitmap image = BitmapFactory.decodeFile(new File(context.getFilesDir(), "wallpaper.jpg").getPath());
+        custom = image != null;
+        if (image == null) try (InputStream input = context.getAssets().open("lake_dawn.png")) {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inSampleSize = 2;
             image = BitmapFactory.decodeStream(input, null, options);
@@ -35,9 +38,23 @@ final class Glass {
     View wallpaper(Context context) {
         wallpaper = new View(context) {
             private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+            private Shader light;
+
+            @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+                light = new LinearGradient(0, 0, width * .45f, height,
+                        0xfffafcfc, 0xffe6efea, Shader.TileMode.CLAMP);
+            }
+
             @Override protected void onDraw(Canvas canvas) {
-                canvas.drawColor(0xffe5e7d9);
-                if (backdrop != null) canvas.drawBitmap(backdrop, null, crop(backdrop, getWidth(), getHeight()), paint);
+                paint.setAlpha(255);
+                paint.setShader(light);
+                canvas.drawPaint(paint);
+                paint.setShader(null);
+                Bitmap image = custom ? backdrop : blurred;
+                if (image != null) {
+                    paint.setAlpha(custom ? 166 : 32);
+                    canvas.drawBitmap(image, null, crop(image, getWidth(), getHeight()), paint);
+                }
             }
         };
         wallpaper.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -57,10 +74,16 @@ final class Glass {
             private final Path mask = new Path();
             private final int[] here = new int[2];
             private final RectF surface = new RectF();
+            private Shader frost;
 
             {
                 setWillNotDraw(false);
                 setOrientation(VERTICAL);
+            }
+
+            @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+                frost = new LinearGradient(0, 0, width, height, 0xf8ffffff,
+                        strong ? 0xe9f6faf8 : 0xd8f4f8f6, Shader.TileMode.CLAMP);
             }
 
             @Override protected void onDraw(Canvas canvas) {
@@ -76,17 +99,17 @@ final class Glass {
                     getLocationInWindow(here);
                     RectF behind = crop(blurred, wallpaper.getWidth(), wallpaper.getHeight());
                     behind.offset(origin[0] - here[0], origin[1] - here[1]);
+                    paint.setAlpha(custom ? 160 : 94);
                     canvas.drawBitmap(blurred, null, behind, paint);
                 }
-                paint.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
-                        strong ? 0xeafffdf5 : 0xd9fffdf6, strong ? 0xe9e8f0e7 : 0xbbeef1e7,
-                        Shader.TileMode.CLAMP));
+                paint.setAlpha(255);
+                paint.setShader(frost);
                 canvas.drawRect(surface, paint);
                 paint.setShader(null);
                 canvas.restoreToCount(saved);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(1.4f);
-                paint.setColor(0xdfffffff);
+                paint.setColor(0xffffffff);
                 canvas.drawRoundRect(surface, radius, radius, paint);
             }
         };
