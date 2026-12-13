@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cell" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+    android:gravity="center" android:orientation="vertical" android:layout_marginLeft="1dp" android:layout_marginRight="1dp">
+    <TextView android:id="@+id/weekday" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textSize="12sp" android:textColor="#526B63" android:includeFontPadding="false" />
+    <TextView android:id="@+id/number" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textStyle="bold" android:textSize="15sp" android:textColor="#1B342D" android:includeFontPadding="false" />
+    <ImageView android:id="@+id/dot" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="2dp"
+        android:src="@drawable/course_focus" android:importantForAccessibility="no" />
+</LinearLayout>

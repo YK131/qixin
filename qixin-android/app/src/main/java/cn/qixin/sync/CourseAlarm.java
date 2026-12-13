@@ -68,7 +68,11 @@ public final class CourseAlarm extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
-        if (!FIRE.equals(intent.getAction())) { schedule(context); return; }
+        if (!FIRE.equals(intent.getAction())) {
+            schedule(context);
+            CourseWidget.refresh(context);
+            return;
+        }
         SharedPreferences prefs = CourseStore.active(context);
         long due = intent.getLongExtra("due", 0);
         if (due <= 0 || due != prefs.getLong("due", 0)) return;

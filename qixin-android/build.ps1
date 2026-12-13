@@ -18,7 +18,8 @@ $job = New-Item -ItemType Directory -Path (Join-Path $WorkDir ('android-build-' 
 $classes = New-Item -ItemType Directory -Path (Join-Path $job.FullName 'classes')
 $dex = New-Item -ItemType Directory -Path (Join-Path $job.FullName 'dex')
 $res = New-Item -ItemType Directory -Path (Join-Path $job.FullName 'res')
-Copy-Item -LiteralPath (Join-Path $app 'res\drawable'),(Join-Path $app 'res\values') -Destination $res.FullName -Recurse
+Get-ChildItem -LiteralPath (Join-Path $app 'res') -Directory | Copy-Item -Destination $res.FullName -Recurse
+$generated = New-Item -ItemType Directory -Path (Join-Path $job.FullName 'generated')
 if ($SyncUrl) {
     $uri = [uri]$SyncUrl
     if ($uri.Scheme -ne 'https' -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment -or $uri.UserInfo) {
@@ -38,8 +39,8 @@ $unsigned = Join-Path $job.FullName 'unsigned.apk'
 $aligned = Join-Path $job.FullName 'aligned.apk'
 $classJar = Join-Path $job.FullName 'classes.jar'
 Invoke-Step $tool @('compile','--dir',$res.FullName,'-o',$compiled)
-Invoke-Step $tool @('link','-o',$unsigned,'-I',$AndroidJar,'-A',(Join-Path $app 'assets'),'--manifest',(Join-Path $app 'AndroidManifest.xml'),$compiled)
-$java = @(Get-ChildItem -LiteralPath (Join-Path $app 'java') -Recurse -File -Filter '*.java' |
+Invoke-Step $tool @('link','-o',$unsigned,'-I',$AndroidJar,'-A',(Join-Path $app 'assets'),'--java',$generated.FullName,'--custom-package','cn.qixin.sync','--manifest',(Join-Path $app 'AndroidManifest.xml'),$compiled)
+$java = @(Get-ChildItem -LiteralPath (Join-Path $app 'java'),$generated.FullName -Recurse -File -Filter '*.java' |
     Select-Object -ExpandProperty FullName)
 Invoke-Step (Join-Path $Jdk 'bin\javac.exe') (@('-encoding','UTF-8','--release','8','-classpath',$AndroidJar,'-d',$classes.FullName) + $java)
 Invoke-Step (Join-Path $Jdk 'bin\jar.exe') @('--create','--file',$classJar,'-C',$classes.FullName,'.')

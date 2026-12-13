@@ -139,9 +139,26 @@ public final class MainActivity extends Activity {
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        if (state != null && state.getBoolean(STATE_WORKSPACE_VISIBLE)) workspace.open();
+        if (CourseWidget.OPEN.equals(getIntent().getAction())) openWidget(getIntent());
+        else if (state != null && state.getBoolean(STATE_WORKSPACE_VISIBLE)) workspace.open();
         else if (preferences.getBoolean(CHAT_OPEN, false)) ai.show();
         else showRecords();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (CourseWidget.OPEN.equals(intent.getAction())) openWidget(intent);
+    }
+
+    private void openWidget(Intent intent) {
+        LocalDate today = LocalDate.now();
+        long day = intent.getLongExtra("date", today.toEpochDay());
+        if (day < today.toEpochDay() - 366 || day > today.toEpochDay() + 366) day = today.toEpochDay();
+        courses.selectDate(LocalDate.ofEpochDay(day));
+        section = 0;
+        lastScreen = "";
+        showRecords();
+        intent.setAction(null);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {

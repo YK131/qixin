@@ -63,6 +63,7 @@ final class CourseTable {
             toast("本机课表读取失败，已保留原数据");
         }
         CourseAlarm.schedule(app);
+        CourseWidget.refresh(app);
         refresh();
     }
 
@@ -75,6 +76,12 @@ final class CourseTable {
         if (storage.replaceFromCloud(row, acknowledged)) reload();
         else refresh();
         return true;
+    }
+
+    void selectDate(LocalDate date) {
+        LocalDate today = LocalDate.now();
+        selectedDay = date.equals(today) ? 0 : date.getDayOfWeek().getValue();
+        weekOffset = week(anchor, date) - week(anchor, today);
     }
 
     void show(LinearLayout page) {
@@ -236,6 +243,10 @@ final class CourseTable {
         scroll.addView(body);
         AlertDialog dialog = new AlertDialog.Builder(app).setTitle("课表设置").setView(scroll)
                 .setNegativeButton("关闭", null).create();
+        app.button(body, "添加课表到桌面", () -> {
+            dialog.dismiss();
+            CourseWidget.pin(app);
+        }, true);
         app.label(body, "从第一周周一开始计算单双周。选择任意日期会自动对齐到当周周一。", 13, MainActivity.MUTED);
         app.button(body, "第一周周一  " + anchor, () -> {
             dialog.dismiss();
@@ -334,6 +345,7 @@ final class CourseTable {
         anchor = monday;
         courses = next;
         CourseAlarm.schedule(app);
+        CourseWidget.refresh(app);
         refresh();
         if (storage.cloud) app.syncCourses();
         if (enable) {
