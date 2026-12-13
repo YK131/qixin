@@ -72,7 +72,7 @@ final class ToolPages {
     private final MainActivity app;
     private final JSONObject catalog;
     private final SharedPreferences preferences;
-    private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService network = Executors.newFixedThreadPool(2);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
     private MediaPlayer player;
@@ -144,8 +144,8 @@ final class ToolPages {
     private void homeSettings() {
         start("首页显示", "选择首页显示的卡片");
         LinearLayout card = app.card(app.page());
-        String[] keys = {"reading", "agenda", "weather", "inbox"};
-        String[] labels = {"今日一签", "下一件事", "本地天气", "待办收件箱"};
+        String[] keys = {"news", "reading", "agenda", "weather", "inbox"};
+        String[] labels = {"学院公告", "今日一签", "下一件事", "本地天气", "待办收件箱"};
         for (int i = 0; i < keys.length; i++) {
             String key = keys[i];
             android.widget.Switch toggle = new android.widget.Switch(app);
@@ -885,6 +885,101 @@ final class ToolPages {
         }, true);
     }
 
+    private boolean loadingNews;
+    private Consumer<JSONObject> newsResult;
+    private long lastNewsAttempt;
+
+    private JSONObject cachedNews() {
+        try { return new JSONObject(preferences.getString("campus-news-cache", "")); }
+        catch (org.json.JSONException ignored) { return null; }
+    }
+
+    private JSONObject fetchNews() throws Exception {
+        int id = app.getResources().getIdentifier("news_origin", "string", app.getPackageName());
+        if (id != 0) try {
+            JSONObject cloud = getJson(app.getString(id) + "/api/news");
+            JSONArray items = cloud.optJSONArray("items");
+            if (cloud.optBoolean("live") && items != null && items.length() > 0) return cloud;
+        } catch (Exception ignored) { }
+        return officialNews();
+    }
+
+    private void requestNews(Consumer<JSONObject> callback) {
+        newsResult = callback;
+        if (loadingNews) return;
+        loadingNews = true;
+        lastNewsAttempt = SystemClock.elapsedRealtime();
+        load(this::fetchNews, this::finishNews, () -> finishNews(null));
+    }
+
+    private void finishNews(JSONObject data) {
+        loadingNews = false;
+        Consumer<JSONObject> callback = newsResult;
+        newsResult = null;
+        if (data != null) {
+            String stored = data.toString();
+            if (stored.length() <= 512 * 1024) preferences.edit().putString("campus-news-cache", stored).apply();
+        }
+        callback.accept(data);
+    }
+
+    void homeNews(LinearLayout area) {
+        LinearLayout card = app.card(area);
+        app.homeHeading(card, "学院公告", "查看全部  ›", this::news);
+        LinearLayout entries = app.column();
+        card.addView(entries, new LinearLayout.LayoutParams(-1, -2));
+        boolean refresh = loadingNews || lastNewsAttempt == 0 ||
+                SystemClock.elapsedRealtime() - lastNewsAttempt >= 10 * 60 * 1000L;
+        JSONObject cached = cachedNews();
+        if (!drawNewsPreview(entries, cached)) {
+            app.label(entries, refresh ? "正在获取学院公告…" : "暂时无法获取公告，点击查看全部重试。", 14, MainActivity.MUTED);
+        }
+        if (refresh) requestNews(data -> {
+            if (area != app.page()) return;
+            if (drawNewsPreview(entries, data)) return;
+            if (cached == null) {
+                entries.removeAllViews();
+                app.label(entries, "暂时无法获取公告，点击查看全部重试。", 14, MainActivity.MUTED);
+            } else {
+                app.label(entries, "暂时无法更新，显示上次同步的公告。", 12, MainActivity.MUTED);
+            }
+        });
+    }
+
+    private boolean drawNewsPreview(LinearLayout entries, JSONObject data) {
+        JSONArray items = data == null ? null : data.optJSONArray("items");
+        if (items == null || items.length() == 0) return false;
+        List<JSONObject> latest = new ArrayList<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && !item.optString("title").trim().isEmpty()) latest.add(item);
+        }
+        if (latest.isEmpty()) return false;
+        latest.sort(Comparator.comparing((JSONObject item) -> item.optString("published")).reversed());
+        entries.removeAllViews();
+        for (int i = 0; i < Math.min(3, latest.size()); i++) {
+            JSONObject item = latest.get(i);
+            String date = item.optString("published");
+            if (date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}.*")) date = date.substring(5, 10).replace('-', '/');
+            LinearLayout line = app.row(entries);
+            line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            line.setMinimumHeight(app.dp(48));
+            TextView title = app.label(line, item.optString("title"), 15, MainActivity.INK);
+            title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            TextView stamp = app.label(line, date, 12, MainActivity.MUTED);
+            stamp.setPadding(app.dp(10), 0, 0, 0);
+            line.setFocusable(true);
+            line.setOnClickListener(view -> {
+                String url = item.optString("url");
+                if (url.isEmpty()) news();
+                else open(url);
+            });
+        }
+        return true;
+    }
+
     void news() {
         start("学院公告", "东南大学吴健雄学院");
         LinearLayout area = app.page();
@@ -892,34 +987,13 @@ final class ToolPages {
         LinearLayout actions = app.row(area);
         app.button(actions, "重新同步", this::news, false);
         app.button(actions, "学院官网", () -> open("https://wjx.seu.edu.cn/"), false);
-        int id = app.getResources().getIdentifier("news_origin", "string", app.getPackageName());
-        load(() -> {
-            if (id != 0) try {
-                JSONObject cloud = getJson(app.getString(id) + "/api/news");
-                JSONArray items = cloud.optJSONArray("items");
-                if (cloud.optBoolean("live") && items != null && items.length() > 0) return cloud;
-            } catch (Exception ignored) {}
-            return officialNews();
-        }, data -> {
+        requestNews(data -> {
             if (area != app.page()) return;
-            JSONArray items = data.optJSONArray("items");
-            if (!data.optBoolean("live") || items == null || items.length() == 0) {
-                showNewsCache(area, state);
-                return;
-            }
-            String stored = data.toString();
-            if (stored.length() <= 512 * 1024) preferences.edit().putString("campus-news-cache", stored).apply();
-            renderNews(area, state, data, false);
-        }, () -> showNewsCache(area, state));
-    }
-
-    private void showNewsCache(LinearLayout area, TextView state) {
-        if (area != app.page()) return;
-        String saved = preferences.getString("campus-news-cache", "");
-        try {
-            if (!saved.isEmpty() && renderNews(area, state, new JSONObject(saved), true)) return;
-        } catch (org.json.JSONException ignored) {}
-        state.setText("公告服务暂不可用，可以从学院官网查看原文。");
+            if (data != null && renderNews(area, state, data, false)) return;
+            JSONObject cached = cachedNews();
+            if (cached != null && renderNews(area, state, cached, true)) return;
+            state.setText("公告服务暂不可用，可以从学院官网查看原文。");
+        });
     }
 
     private boolean renderNews(LinearLayout area, TextView state, JSONObject data, boolean cached) {

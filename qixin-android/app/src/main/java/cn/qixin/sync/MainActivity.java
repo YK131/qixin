@@ -94,6 +94,17 @@ public final class MainActivity extends Activity {
     private boolean authenticating;
     private Glass glass;
     private ToolPages tools;
+    private CourseTable courses;
+    private LocalDate homeDate;
+    private final Runnable homeClock = new Runnable() {
+        @Override public void run() {
+            if (!authenticating && section == 0) {
+                if (!LocalDate.now().equals(homeDate)) showRecords();
+                else courses.refresh();
+            }
+            handler.postDelayed(this, 60000 - System.currentTimeMillis() % 60000);
+        }
+    };
     private AiChat ai;
     private AiWorkspace workspace;
     private FriendsPage friends;
@@ -115,6 +126,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         glass = new Glass(this);
         tools = new ToolPages(this);
+        courses = new CourseTable(this);
         ai = new AiChat(this);
         workspace = new AiWorkspace(this, ai);
         workspace.restoreState(state);
@@ -144,6 +156,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStart() {
         super.onStart();
+        homeClock.run();
         tools.refreshFocus();
         friends.resume();
         if (signedIn() && !editing) refresh(false);
@@ -154,6 +167,7 @@ public final class MainActivity extends Activity {
         ai.saveDraft();
         tools.suspendFocus();
         friends.suspend();
+        handler.removeCallbacks(homeClock);
         handler.removeCallbacks(poll);
         super.onStop();
     }
@@ -211,6 +225,7 @@ public final class MainActivity extends Activity {
     private void screen(String title, String detail, boolean chat) {
         SharedPreferences preferences = getPreferences(MODE_PRIVATE);
         if (preferences.getBoolean(CHAT_OPEN, false) != chat) preferences.edit().putBoolean(CHAT_OPEN, chat).apply();
+        courses.detach();
         boolean samePage = title.equals(lastScreen);
         int scrollOffset = samePage && pageScroll != null ? pageScroll.getScrollY() : 0;
         boolean animate = !lastScreen.isEmpty() && !samePage && ValueAnimator.areAnimatorsEnabled();
@@ -250,6 +265,14 @@ public final class MainActivity extends Activity {
         scroll.addView(page);
         if (chat) {
             status = new TextView(this);
+        } else if (section == 0 && !authenticating && "今日栖居".equals(title)) {
+            LinearLayout top = row(page);
+            top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            top.setPadding(dp(2), dp(3), dp(2), dp(9));
+            TextView today = label(top, title, 27, INK);
+            today.setTypeface(Typeface.DEFAULT_BOLD);
+            today.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            status = label(top, detail, 14, MUTED);
         } else {
             TextView heading = label(page, title, 32, INK);
             heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -280,7 +303,11 @@ public final class MainActivity extends Activity {
     }
 
     LinearLayout card(LinearLayout parent) {
-        LinearLayout card = glass.pane(this, dp(24), true);
+        return card(parent, 0);
+    }
+
+    LinearLayout card(LinearLayout parent, int landscapeHeight) {
+        LinearLayout card = glass.pane(this, dp(24), true, dp(landscapeHeight));
         card.setPadding(dp(16), dp(10), dp(16), dp(12));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, dp(4), 0, dp(9));
@@ -655,29 +682,77 @@ public final class MainActivity extends Activity {
         return rows;
     }
 
+    TextView homeHeading(LinearLayout card, String name, String action, Runnable open) {
+        LinearLayout bar = row(card);
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView heading = label(bar, name, 18, INK);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        TextView link = label(bar, action, 14, ACCENT);
+        link.setMinHeight(dp(42));
+        link.setGravity(android.view.Gravity.CENTER);
+        link.setPadding(dp(8), 0, dp(3), 0);
+        link.setFocusable(true);
+        link.setOnClickListener(view -> open.run());
+        return heading;
+    }
+
     private void drawToday() {
         LocalDate today = LocalDate.now();
-        if (tools.showHome("reading")) drawReading(today);
-        if (tools.showHome("agenda") && signedIn()) drawNextSchedule();
+        homeDate = today;
+        courses.show(page);
+        drawTodayTasks(today);
+        if (tools.showHome("news")) tools.homeNews(page);
         LinearLayout actions = row(page);
-        button(actions, "记心情", () -> newRecord(2), true);
-        button(actions, "加待办", () -> newRecord(0), false);
+        button(actions, "记心情", () -> newRecord(2), false);
         button(actions, "加日程", () -> newRecord(1), false);
-        if (!signedIn()) {
-            LinearLayout account = card(page);
-            title(account, "设备同步");
-            label(account, "登录后可查看电脑上的待办和日程。", 14, MUTED);
-            button(account, "登录或注册", this::login, false);
-        } else {
-            drawList("今日待办", listed("task", today), "今天还没有待办。");
-            drawList("今日日程", listed("schedule", today), "今天还没有安排。");
-        }
+        button(actions, "加待办", () -> newRecord(0), false);
+        if (tools.showHome("agenda") && signedIn()) drawNextSchedule();
+        if (signedIn()) drawList("今日日程", listed("schedule", today), "今天还没有安排。");
+        if (tools.showHome("reading")) drawReading(today);
         if (tools.showHome("inbox")) tools.inboxCard(page);
         if (tools.showHome("weather")) {
             LinearLayout weather = card(page);
             title(weather, "本地天气");
             label(weather, tools.weatherText(), 14, MUTED);
             button(weather, "查看天气", tools::weather, false);
+        }
+    }
+
+    private void drawTodayTasks(LocalDate today) {
+        List<JSONObject> tasks = signedIn() ? listed("task", today) : new ArrayList<>();
+        LinearLayout card = card(page);
+        TextView title = homeHeading(card, "今日待办", signedIn() ? "＋ 加待办" : "登录  ›", () -> newRecord(0));
+        int completed = 0;
+        for (JSONObject task : tasks) if (task.optJSONObject("data").optInt("done") == 1) completed++;
+        if (!tasks.isEmpty()) title.setText("今日待办  " + completed + "/" + tasks.size());
+        if (!signedIn()) {
+            label(card, "登录后可添加待办，并在手机和电脑间同步。", 14, MUTED);
+        } else if (tasks.isEmpty()) {
+            label(card, "今天还没有待办。", 14, MUTED);
+        }
+        for (JSONObject row : tasks) {
+            JSONObject data = row.optJSONObject("data");
+            boolean done = data.optInt("done") == 1;
+            LinearLayout line = row(card);
+            line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            android.widget.CheckBox check = new android.widget.CheckBox(this);
+            check.setChecked(done);
+            check.setButtonTintList(ColorStateList.valueOf(ACCENT));
+            String name = data.optString("title");
+            check.setContentDescription((done ? "恢复待办 " : "标记完成 ") + name);
+            check.setOnClickListener(view -> {
+                check.setChecked(done);
+                setTaskDone(row, !done);
+            });
+            line.addView(check, new LinearLayout.LayoutParams(dp(46), dp(48)));
+            TextView task = label(line, name, 16, done ? MUTED : INK);
+            task.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            task.setMinHeight(dp(48));
+            if (done) task.setPaintFlags(task.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+            task.setFocusable(true);
+            task.setOnClickListener(v -> { if (!busy) editor(row); });
+            task.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         }
     }
 

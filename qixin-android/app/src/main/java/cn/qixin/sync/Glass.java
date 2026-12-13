@@ -69,12 +69,19 @@ final class Glass {
     }
 
     LinearLayout pane(Context context, float radius, boolean strong) {
+        return pane(context, radius, strong, 0);
+    }
+
+    LinearLayout pane(Context context, float radius, boolean strong, int landscapeHeight) {
         return new LinearLayout(context) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
             private final Path mask = new Path();
             private final int[] here = new int[2];
             private final RectF surface = new RectF();
             private Shader frost;
+            private Shader mist;
+            private Shader horizon;
+            private RectF landscape;
 
             {
                 setWillNotDraw(false);
@@ -82,6 +89,12 @@ final class Glass {
             }
 
             @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+                if (landscapeHeight > 0 && backdrop != null && !custom) {
+                    landscape = crop(backdrop, width, landscapeHeight);
+                    mist = new LinearGradient(0, 0, width, 0, 0xfaffffff, 0x22ffffff, Shader.TileMode.CLAMP);
+                    horizon = new LinearGradient(0, landscapeHeight * .55f, 0, landscapeHeight,
+                            0x00ffffff, 0xfff9fcfa, Shader.TileMode.CLAMP);
+                }
                 frost = new LinearGradient(0, 0, width, height, 0xf8ffffff,
                         strong ? 0xe9f6faf8 : 0xd8f4f8f6, Shader.TileMode.CLAMP);
             }
@@ -106,6 +119,17 @@ final class Glass {
                 paint.setShader(frost);
                 canvas.drawRect(surface, paint);
                 paint.setShader(null);
+                if (landscape != null) {
+                    canvas.clipRect(0, 0, getWidth(), landscapeHeight);
+                    paint.setAlpha(145);
+                    canvas.drawBitmap(backdrop, null, landscape, paint);
+                    paint.setAlpha(255);
+                    paint.setShader(mist);
+                    canvas.drawRect(surface, paint);
+                    paint.setShader(horizon);
+                    canvas.drawRect(surface, paint);
+                    paint.setShader(null);
+                }
                 canvas.restoreToCount(saved);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(1.4f);
