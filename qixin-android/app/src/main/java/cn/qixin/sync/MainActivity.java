@@ -126,7 +126,6 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         glass = new Glass(this);
         tools = new ToolPages(this);
-        courses = new CourseTable(this);
         ai = new AiChat(this);
         workspace = new AiWorkspace(this, ai);
         workspace.restoreState(state);
@@ -135,6 +134,7 @@ public final class MainActivity extends Activity {
         textScale = preferences.getInt("text-scale", 100);
         session = new SavedSession(preferences);
         restoreSession(preferences);
+        courses = new CourseTable(this, ai);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         getWindow().getDecorView().setSystemUiVisibility(
@@ -152,10 +152,12 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 121) courses.refresh();
         if (requestCode == ToolPages.MOCK_LOCATION_CHECK) tools.onMockLocationPermissionResult();
     }
     @Override protected void onStart() {
         super.onStart();
+        courses.refresh();
         homeClock.run();
         tools.refreshFocus();
         friends.resume();
@@ -185,6 +187,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        courses.importer.cancel();
         worker.shutdownNow();
         if (tools != null) tools.close();
         if (ai != null) ai.close();
@@ -404,7 +407,7 @@ public final class MainActivity extends Activity {
 
     void showCurrentAi() {
         if (isWorkspaceScreen()) workspace.open();
-        else ai.show();
+        else if (isAiScreen()) ai.show();
     }
 
     void friendsScreen(String person) {
@@ -445,6 +448,13 @@ public final class MainActivity extends Activity {
 
     void login() { showLogin(false, ""); }
     void logout() { signOut(); }
+    boolean owns(CourseTable table) { return courses == table; }
+    void syncCourses() { refresh(false); }
+    private void switchCourses() {
+        courses.importer.cancel();
+        courses.detach();
+        courses = new CourseTable(this, ai);
+    }
     void syncNow() { refresh(true); }
     ToolPages tools() { return tools; }
 
@@ -462,6 +472,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == CourseImport.PICK) {
+            courses.importer.receive(result == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (request == AiChat.FILE_PICKER) {
             if (result == RESULT_OK) ai.receiveFiles(data);
             return;
@@ -590,6 +604,7 @@ public final class MainActivity extends Activity {
                     api = endpoint;
                     token = receivedToken;
                     username = owner;
+                    switchCourses();
                     getPreferences(MODE_PRIVATE).edit().putString("origin", api.origin).apply();
                     try { session.save(api.origin, username, token); }
                     catch (Exception error) {
@@ -951,6 +966,7 @@ public final class MainActivity extends Activity {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
             String id = row.optString("id");
+            if (courses.consume(row, false)) continue;
             JSONObject known = records.get(id);
             if (known != null && known.optLong("revision") > row.optLong("revision")) continue;
             if (row.isNull("data")) {
@@ -970,11 +986,13 @@ public final class MainActivity extends Activity {
         JSONArray changes = change == null ? new JSONArray() : new JSONArray().put(change);
         JSONObject result;
         long conflictRevision = -1;
+        JSONObject courseResult = null;
         do {
             result = api.post("/v1/sync", new JSONObject().put("after", after).put("changes", changes), token);
             JSONArray outcomes = result.getJSONArray("results");
             for (int i = 0; i < outcomes.length(); i++) {
                 JSONObject outcome = outcomes.getJSONObject(i);
+                if (CourseStore.ID.equals(outcome.getJSONObject("row").optString("id"))) courseResult = outcome;
                 if (!outcome.getBoolean("applied"))
                     conflictRevision = outcome.getJSONObject("row").getLong("revision");
             }
@@ -983,10 +1001,13 @@ public final class MainActivity extends Activity {
             after = result.getLong("after");
             changes = new JSONArray();
         } while (result.optBoolean("more"));
-        return new JSONObject().put("rows", pages).put("after", after).put("conflict_revision", conflictRevision);
+        return new JSONObject().put("rows", pages).put("after", after).put("conflict_revision", conflictRevision)
+                .put("course_result", courseResult);
     }
 
     private void consume(JSONObject result) {
+        JSONObject outcome = result.optJSONObject("course_result");
+        if (outcome != null) courses.consume(outcome.optJSONObject("row"), outcome.optBoolean("applied"));
         applyRows(result.optJSONArray("rows"));
         cursor = result.optLong("after", cursor);
     }
@@ -994,7 +1015,8 @@ public final class MainActivity extends Activity {
     private void refresh(boolean visible) {
         if (busy || token.isEmpty()) return;
         if (visible) status.setText("正在同步…");
-        run(() -> fetchPages(null), result -> {
+        JSONObject pending = courses.pending();
+        run(() -> fetchPages(pending), result -> {
             consume(result);
             showSyncStatus("上次同步 " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("MM-dd HH:mm")) +
                     " · " + records.size() + " 条记录");
@@ -1015,6 +1037,7 @@ public final class MainActivity extends Activity {
         api = null;
         token = "";
         username = "";
+        switchCourses();
         cursor = 0;
         records.clear();
         friends.reset();

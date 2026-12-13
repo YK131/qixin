@@ -183,6 +183,8 @@ final class AiAttachment {
         return result.toString();
     }
 
+    boolean isImage() { return mime.startsWith("image/"); }
+
     boolean isText() { return "text/plain".equals(mime); }
 
     String asText() { return "附件 " + name + "\n" + content; }
