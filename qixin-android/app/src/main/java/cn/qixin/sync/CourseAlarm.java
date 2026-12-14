@@ -47,7 +47,7 @@ public final class CourseAlarm extends BroadcastReceiver {
         LocalDateTime now = LocalDateTime.now();
         LocalDate anchor = CourseStore.anchor(prefs);
         try {
-            for (Course course : CourseStore.read(prefs)) {
+            for (Course course : Course.effective(CourseStore.read(prefs))) {
                 if (course.lead < 0) continue;
                 LocalDateTime start = course.next(anchor, now.plusMinutes(course.lead).plusNanos(1));
                 if (start == null) continue;
@@ -81,7 +81,7 @@ public final class CourseAlarm extends BroadcastReceiver {
         LocalDateTime since = LocalDateTime.ofInstant(Instant.ofEpochMilli(due), ZoneId.systemDefault());
         LocalDateTime now = LocalDateTime.now();
         try {
-            List<Course> courses = CourseStore.read(prefs);
+            List<Course> courses = Course.effective(CourseStore.read(prefs));
             for (Course course : courses) {
                 if (course.lead < 0) continue;
                 LocalDateTime start = course.next(CourseStore.anchor(prefs), since.plusMinutes(course.lead));

@@ -1,0 +1,25 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/board" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:scaleType="fitXY" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:paddingLeft="7dp" android:paddingRight="7dp"
+        android:paddingTop="2dp" android:paddingBottom="7dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="34dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/mode" android:layout_width="32dp" android:layout_height="match_parent"
+                android:text="日" android:contentDescription="切换到日课表" android:textStyle="bold" android:textSize="14dp" android:gravity="center" />
+            <TextView android:id="@+id/exam_mode" android:layout_width="28dp" android:layout_height="match_parent"
+                android:text="考" android:contentDescription="考试倒计时" android:textStyle="bold" android:textSize="14dp" android:gravity="center" />
+            <TextView android:id="@+id/week" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                android:textStyle="bold" android:textSize="13dp" android:gravity="center" android:singleLine="true" android:ellipsize="end" />
+            <TextView android:id="@+id/previous" android:layout_width="30dp" android:layout_height="match_parent"
+                android:text="‹" android:contentDescription="上一周" android:textSize="23dp" android:gravity="center" />
+            <TextView android:id="@+id/today" android:layout_width="28dp" android:layout_height="match_parent"
+                android:text="今" android:contentDescription="回本周" android:textStyle="bold" android:textSize="14dp" android:gravity="center" />
+            <TextView android:id="@+id/following" android:layout_width="30dp" android:layout_height="match_parent"
+                android:text="›" android:contentDescription="下一周" android:textSize="23dp" android:gravity="center" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/columns" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="horizontal" />
+    </LinearLayout>
+</FrameLayout>

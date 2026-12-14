@@ -1,0 +1,4 @@
+<ProgressBar xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
+    android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="3dp"
+    android:progressDrawable="@drawable/course_progress" android:visibility="gone" />

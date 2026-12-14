@@ -108,6 +108,7 @@ final class CourseImport {
             JSONObject row = rows.getJSONObject(i);
             if (!(row.opt("title") instanceof String) || row.getString("title").trim().isEmpty() ||
                     row.toString().length() > 2048) throw new JSONException("Invalid course");
+            row.remove("changes");
             row.put("lead", -1); // An image cannot enable notifications.
             for (String field : new String[]{"start", "end"}) {
                 String value = row.optString(field).trim().replace('：', ':');

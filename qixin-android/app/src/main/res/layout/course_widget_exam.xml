@@ -1,0 +1,27 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/board" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:scaleType="fitXY" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingBottom="6dp" android:paddingTop="2dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="31dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/mode" android:layout_width="25dp" android:layout_height="match_parent"
+                android:gravity="center" android:text="日" android:textStyle="bold" android:textSize="14dp" android:contentDescription="切换到日课表" />
+            <TextView android:id="@+id/week" android:layout_width="28dp" android:layout_height="match_parent"
+                android:gravity="center" android:text="周" android:textStyle="bold" android:textSize="14dp" android:contentDescription="整周课表" />
+            <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                android:gravity="center_vertical|end" android:singleLine="true" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_vertical">
+            <TextView android:id="@+id/subject" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:singleLine="true" android:ellipsize="end" android:textStyle="bold" android:includeFontPadding="false" />
+            <TextView android:id="@+id/details" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false" />
+            <Chronometer android:id="@+id/countdown" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:singleLine="true" android:includeFontPadding="false" android:textStyle="bold" />
+            <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

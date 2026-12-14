@@ -153,12 +153,15 @@ public final class MainActivity extends Activity {
     private void openWidget(Intent intent) {
         LocalDate today = LocalDate.now();
         long day = intent.getLongExtra("date", today.toEpochDay());
-        if (day < today.toEpochDay() - 366 || day > today.toEpochDay() + 366) day = today.toEpochDay();
+        // Upcoming classes can be more than a year away. Match the timetable's navigation range.
+        if (day < today.minusWeeks(520).toEpochDay() || day > today.plusWeeks(520).toEpochDay())
+            day = today.toEpochDay();
         courses.selectDate(LocalDate.ofEpochDay(day));
         section = 0;
         lastScreen = "";
         showRecords();
         intent.setAction(null);
+        if (intent.getBooleanExtra("study", false)) new StudyPanel(this, courses).show();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {

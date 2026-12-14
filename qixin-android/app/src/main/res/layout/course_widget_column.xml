@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/column" android:layout_width="0dp" android:layout_weight="1"
+    android:layout_height="match_parent" android:orientation="vertical"
+    android:layout_marginLeft="1dp" android:layout_marginRight="1dp">
+    <TextView android:id="@+id/weekday" android:layout_width="match_parent" android:layout_height="21dp"
+        android:gravity="center" android:singleLine="true" android:textStyle="bold" android:includeFontPadding="false" />
+    <LinearLayout android:id="@+id/blocks" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical" />
+</LinearLayout>

@@ -32,8 +32,11 @@ final class CourseStore {
     }
 
     static SharedPreferences active(Context context) {
-        String key = context.getSharedPreferences(DEVICE, Context.MODE_PRIVATE).getString("active", LOCAL);
-        return context.getSharedPreferences(key, Context.MODE_PRIVATE);
+        return context.getSharedPreferences(activeScope(context), Context.MODE_PRIVATE);
+    }
+
+    static String activeScope(Context context) {
+        return context.getSharedPreferences(DEVICE, Context.MODE_PRIVATE).getString("active", LOCAL);
     }
 
     static LocalDate anchor(SharedPreferences storage) {
@@ -47,6 +50,12 @@ final class CourseStore {
     static List<Course> read(SharedPreferences storage) throws JSONException {
         return Course.parseAll(new JSONArray(storage.getString("weekly", "[]")));
     }
+
+    static List<StudyItem> study(SharedPreferences storage) throws JSONException {
+        return StudyItem.parse(new JSONArray(storage.getString("study", "[]")));
+    }
+
+    List<StudyItem> study() throws JSONException { return study(prefs); }
 
     static SharedPreferences local(Context context) {
         return context.getSharedPreferences(LOCAL, Context.MODE_PRIVATE);
@@ -66,7 +75,7 @@ final class CourseStore {
     }
 
     private static JSONObject change(String payload, String updated, long revision) throws JSONException {
-        JSONObject run = new JSONObject().put("text", "请在栖心 Android 0.12 及以上版本的课程表中编辑。")
+        JSONObject run = new JSONObject().put("text", "请在栖心 Android 0.13 及以上版本的课程表中编辑。")
                 .put("qixin_timetable", new JSONObject(payload));
         JSONObject data = new JSONObject().put("created_at", updated).put("updated_at", updated)
                 .put("local_date", updated.substring(0, 10)).put("title", "栖心课程表 · 同步数据")
@@ -74,16 +83,20 @@ final class CourseStore {
         return new JSONObject().put("id", ID).put("kind", "note").put("revision", revision).put("data", data);
     }
 
-    boolean save(LocalDate anchor, List<Course> courses) {
+    boolean save(LocalDate anchor, List<Course> courses, List<StudyItem> study) {
         try {
             JSONArray rows = new JSONArray();
             for (Course c : courses) rows.put(c.json());
-            String payload = new JSONObject().put("version", 1).put("monday", anchor.toString())
-                    .put("weekly", rows).toString();
+            JSONArray items = StudyItem.json(study);
+            boolean extended = !study.isEmpty() || courses.stream().anyMatch(c -> !c.changes.isEmpty());
+            JSONObject data = new JSONObject().put("version", extended ? 2 : 1)
+                    .put("monday", anchor.toString()).put("weekly", rows);
+            if (extended) data.put("study", items);
+            String payload = data.toString();
             String updated = LocalDateTime.now().toString();
             if (change(payload, updated, revision()).toString().getBytes(StandardCharsets.UTF_8).length > 94000)
                 return false;
-            prefs.edit().putString("weekly", rows.toString()).putString("monday", anchor.toString())
+            prefs.edit().putString("study", items.toString()).putString("weekly", rows.toString()).putString("monday", anchor.toString())
                     .putString("snapshot", payload).putString("updated", updated).putBoolean("dirty", cloud).apply();
             return true;
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
@@ -106,9 +119,11 @@ final class CourseStore {
             String body = row.getJSONObject("data").getString("body_json");
             JSONObject payload = new JSONArray(body).getJSONObject(0).getJSONObject("qixin_timetable");
             LocalDate date = LocalDate.parse(payload.getString("monday"));
-            if (payload.getInt("version") != 1 || date.getYear() < 1900 || date.getYear() > 9999 ||
+            int version = payload.getInt("version");
+            if ((version != 1 && version != 2) || date.getYear() < 1900 || date.getYear() > 9999 ||
                     date.getDayOfWeek().getValue() != 1) throw new JSONException("Invalid term");
             Course.parseAll(payload.getJSONArray("weekly"));
+            if (version == 2 || payload.has("study")) StudyItem.parse(payload.getJSONArray("study"));
             String incoming = payload.toString();
             if (incoming.equals(prefs.getString("snapshot", ""))) {
                 edit.remove("remote").putBoolean("dirty", false);
@@ -129,6 +144,7 @@ final class CourseStore {
     private static void install(SharedPreferences.Editor edit, JSONObject payload) throws JSONException {
         edit.putString("snapshot", payload.toString()).putString("monday", payload.getString("monday"))
                 .putString("weekly", payload.getJSONArray("weekly").toString())
+                .putString("study", payload.has("study") ? payload.getJSONArray("study").toString() : "[]")
                 .putBoolean("dirty", false).remove("remote");
     }
 

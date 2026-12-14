@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/block" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+    android:layout_marginTop="3dp" android:orientation="vertical" android:gravity="center"
+    android:paddingLeft="1dp" android:paddingRight="1dp">
+    <TextView android:id="@+id/slot" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:includeFontPadding="false" android:gravity="center" android:singleLine="true" />
+    <TextView android:id="@+id/lesson" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:includeFontPadding="false" android:gravity="center" android:textStyle="bold"
+        android:breakStrategy="balanced" android:ellipsize="end" />
+</LinearLayout>
