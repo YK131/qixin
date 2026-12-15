@@ -1,0 +1,8 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/course_glass">
+    <ImageView style="@style/DeskScene" />
+    <LinearLayout style="@style/DeskPreview">
+        <TextView style="@style/DeskTitle" android:text="专注计时" android:drawableStart="@drawable/desk_timer" />
+        <TextView style="@style/DeskSubtitle" android:text="@string/desk_focus_desc" />
+    </LinearLayout>
+</FrameLayout>

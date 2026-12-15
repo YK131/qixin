@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="cn.qixin.sync" android:versionCode="21" android:versionName="0.14.0">
+    package="cn.qixin.sync" android:versionCode="25" android:versionName="0.18.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_MOCK_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -14,7 +15,7 @@
         <package android:name="com.google.android.gms" />
     </queries>
     <application android:allowBackup="false" android:usesCleartextTraffic="false"
-        android:label="栖心" android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:label="栖心" android:theme="@style/QixinTheme"
         android:icon="@drawable/qixin_icon">
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="keyboardHidden|orientation|screenSize" android:windowSoftInputMode="adjustResize">
@@ -30,6 +31,84 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/course_widget" />
         </receiver>
+        <receiver android:name=".DesktopWidget$Today" android:exported="false" android:label="栖心今日概览" android:icon="@drawable/nav_today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_today" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Month" android:exported="false" android:label="栖心月历" android:icon="@drawable/nav_calendar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_month" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Tasks" android:exported="false" android:label="栖心今日待办" android:icon="@drawable/desk_check">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_tasks" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Agenda" android:exported="false" android:label="栖心近日日程" android:icon="@drawable/nav_calendar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_agenda" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Homework" android:exported="false" android:label="栖心作业清单" android:icon="@drawable/nav_notes">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_homework" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Exams" android:exported="false" android:label="栖心考试倒计时" android:icon="@drawable/nav_calendar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_exams" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Focus" android:exported="false" android:label="栖心专注计时" android:icon="@drawable/desk_timer">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_focus" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Reading" android:exported="false" android:label="栖心今日一签" android:icon="@drawable/nav_notes">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_reading" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Weather" android:exported="false" android:label="栖心本地天气" android:icon="@drawable/desk_sun">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_weather" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$News" android:exported="false" android:label="栖心学院公告" android:icon="@drawable/desk_news">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_news" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Mood" android:exported="false" android:label="栖心心情足迹" android:icon="@drawable/desk_heart">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_mood" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Inbox" android:exported="false" android:label="栖心待办收件箱" android:icon="@drawable/desk_inbox">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_inbox" />
+        </receiver>
+        <receiver android:name=".DesktopWidget$Quick" android:exported="false" android:label="栖心快捷操作" android:icon="@drawable/nav_tools">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_quick" />
+        </receiver>
         <receiver android:name=".CourseAlarm" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -39,6 +118,7 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <service android:name=".SnowJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <service android:name=".MockLocationService" android:exported="false"
             android:foregroundServiceType="specialUse" android:stopWithTask="true">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

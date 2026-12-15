@@ -1,8 +1,5 @@
 package cn.qixin.sync;
 
-import android.app.AlertDialog;
-import android.app.TimePickerDialog;
-import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -69,6 +66,7 @@ final class CourseTable {
         }
         CourseAlarm.schedule(app);
         CourseWidget.refresh(app);
+        DesktopWidget.refresh(app);
         refresh();
     }
 
@@ -113,8 +111,8 @@ final class CourseTable {
         for (Course course : lessons) if (course.active(week)) occupied[course.day - 1] = true;
         app.homeHeading(card, live.current() ? "上课中" : "下一节课", "＋ 添加课程", () -> edit(null, day));
         if (next == null) {
-            app.label(card, courses.isEmpty() ? "还没有安排课程" : "暂无后续课程", 21, MainActivity.INK).setTypeface(Typeface.DEFAULT_BOLD);
-            app.label(card, courses.isEmpty() ? "手动添加，或从课表截图导入。" : "可在课表设置中查看全部课程和学期日期。", 13, MainActivity.MUTED);
+            app.label(card, courses.isEmpty() ? "还没有安排课程" : "暂无后续课程", 21, app.look.ink).setTypeface(app.look.face(app, true), Typeface.BOLD);
+            app.label(card, courses.isEmpty() ? "手动添加，或从课表截图导入。" : "可在课表设置中查看全部课程和学期日期。", 13, app.look.muted);
         } else {
             Course target = next;
             LocalDate date = live.focusDate;
@@ -122,20 +120,20 @@ final class CourseTable {
                     ? "明天" : date.format(DateTimeFormatter.ofPattern("M月d日 E", Locale.CHINA));
             LinearLayout hero = app.column();
             card.addView(hero, new LinearLayout.LayoutParams(-1, -2));
-            app.label(hero, next.title, 23, palette.text(next.title, false)).setTypeface(Typeface.DEFAULT_BOLD);
+            app.label(hero, next.title, 23, palette.text(next.title, app.look.dark)).setTypeface(app.look.face(app, true), Typeface.BOLD);
             app.label(hero, when + "  " + next.time() + (next.room.isEmpty() ? "" : "  ·  " + next.room),
-                    14, MainActivity.ACCENT);
+                    14, app.look.accent);
             if (live.countdownMillis() > 0) {
                 Chronometer timer = new Chronometer(app);
                 timer.setCountDown(true);
                 timer.setFormat(live.current() ? "距下课 %s" : "距上课 %s");
                 timer.setBase(SystemClock.elapsedRealtime() + live.countdownMillis());
-                timer.setTextColor(MainActivity.ACCENT);
-                timer.setTextSize(15);
+                timer.setTextColor(app.look.accent);
+                app.look.text(timer, 15, false);
                 hero.addView(timer);
                 if (live.current()) {
                     ProgressBar progress = new ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal);
-                    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));
+                    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(app.look.accent));
                     progress.setProgress(live.percent());
                     hero.addView(progress, new LinearLayout.LayoutParams(-1, app.dp(12)));
                 }
@@ -146,15 +144,19 @@ final class CourseTable {
         }
 
         View divider = new View(app);
-        divider.setBackgroundColor(0x1854635e);
+        divider.setBackgroundColor(app.look.stroke);
         LinearLayout.LayoutParams rule = new LinearLayout.LayoutParams(-1, app.dp(1));
         rule.setMargins(0, app.dp(10), 0, app.dp(6));
         card.addView(divider, rule);
-        LinearLayout bar = app.row(card);
+        float usable = app.getResources().getConfiguration().screenWidthDp * 100f /
+                (app.look.size * app.getResources().getConfiguration().fontScale);
+        boolean narrow = usable < 310;
+        LinearLayout bar = narrow ? null : app.row(card);
+        TextView title = app.label(narrow ? card : bar, "课程表", 15, app.look.ink);
+        title.setTypeface(app.look.face(app, true), Typeface.BOLD);
+        if (narrow) bar = app.row(card);
+        else title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = app.label(bar, "课程表", 15, MainActivity.INK);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         action(bar, "截图导入", importer::pick);
         action(bar, storage.status() + " · 设置", this::settings);
         LinearLayout extras = app.row(card);
@@ -190,19 +192,22 @@ final class CourseTable {
             size.setMargins(app.dp(1), app.dp(3), app.dp(1), app.dp(4));
             strip.addView(cell, size);
             cell.setMinimumHeight(app.dp(60));
-            cell.setBackground(app.background(selected ? MainActivity.ACCENT :
-                    i == today && weekOffset == 0 ? 0xffe3efe8 : Color.TRANSPARENT, 15));
-            int ink = selected ? Color.WHITE : MainActivity.INK;
+            cell.setBackground(app.background(selected ? app.look.solid :
+                    i == today && weekOffset == 0 ? app.look.soft : Color.TRANSPARENT, 15));
+            int ink = selected ? app.look.onSolid : app.look.ink;
             TextView name = app.label(cell, i == today && weekOffset == 0 ? "今" : DAYS[i - 1].substring(1), 12,
-                    selected ? 0xffd9eee4 : MainActivity.MUTED);
+                    selected ? app.look.onSolid : app.look.muted);
             name.setGravity(Gravity.CENTER);
             name.setPadding(0, app.dp(4), 0, 0);
             TextView number = app.label(cell, String.valueOf(date.getDayOfMonth()), 16, ink);
             number.setGravity(Gravity.CENTER);
+            number.setSingleLine(true);
+            number.setAutoSizeTextTypeUniformWithConfiguration(10, Math.round(16 * app.look.size / 100f),
+                    1, android.util.TypedValue.COMPLEX_UNIT_SP);
             number.setPadding(0, app.dp(1), 0, app.dp(3));
-            number.setTypeface(Typeface.DEFAULT_BOLD);
+            number.setTypeface(app.look.face(app, true), Typeface.BOLD);
             View dot = new View(app);
-            dot.setBackground(app.background(occupied[i - 1] ? (selected ? Color.WHITE : MainActivity.ACCENT)
+            dot.setBackground(app.background(occupied[i - 1] ? (selected ? app.look.onSolid : app.look.accent)
                     : Color.TRANSPARENT, 3));
             cell.addView(dot, new LinearLayout.LayoutParams(app.dp(4), app.dp(4)));
             cell.setContentDescription(DAYS[i - 1] + " " + date + (occupied[i - 1] ? " 有课" : " 无课"));
@@ -211,7 +216,7 @@ final class CourseTable {
             cell.setOnClickListener(v -> { selectedDay = weekday == today && weekOffset == 0 ? 0 : weekday; refresh(); });
         }
         if (!occupied[day - 1] && !courses.isEmpty()) {
-            app.label(card, (day == today && weekOffset == 0 ? "今天" : DAYS[day - 1]) + "没有课", 14, MainActivity.MUTED);
+            app.label(card, (day == today && weekOffset == 0 ? "今天" : DAYS[day - 1]) + "没有课", 14, app.look.muted);
         }
         for (Course course : lessons) {
             if (course.day != day || !course.active(week)) continue;
@@ -221,16 +226,16 @@ final class CourseTable {
             line.setGravity(Gravity.CENTER_VERTICAL);
             line.setMinimumHeight(app.dp(48));
             TextView times = app.label(line, course.start.format(CLOCK) + "\n" + course.end.format(CLOCK),
-                    12, MainActivity.ACCENT);
+                    12, app.look.accent);
             times.setLayoutParams(new LinearLayout.LayoutParams(app.dp(56), -2));
             LinearLayout detail = app.column();
             line.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
-            TextView name = app.label(detail, course.title, 16, palette.text(course.title, false));
+            TextView name = app.label(detail, course.title, 16, palette.text(course.title, app.look.dark));
             name.setPadding(0, app.dp(5), 0, 0);
             app.label(detail, (course.room.isEmpty() ? "" : course.room + " · ") + course.pattern()
-                    + (course.lead < 0 ? "" : " · " + Course.reminder(course.lead)), 12, MainActivity.MUTED)
+                    + (course.lead < 0 ? "" : " · " + Course.reminder(course.lead)), 12, app.look.muted)
                     .setPadding(0, 0, 0, app.dp(5));
-            app.label(line, current ? "上课中" : "›", current ? 13 : 20, MainActivity.ACCENT);
+            app.label(line, current ? "上课中" : "›", current ? 13 : 20, app.look.accent);
             line.setFocusable(true);
             line.setOnClickListener(view -> occurrence(course, monday.plusDays(day - 1)));
         }
@@ -257,11 +262,11 @@ final class CourseTable {
         Course series = lesson.original == null ? lesson : lesson.original;
         int source = lesson.original == null ? week(anchor, date) : lesson.originalWeek;
         String[] choices = {"仅调整这一次", "仅停课这一次", "编辑整门课程"};
-        new AlertDialog.Builder(app).setTitle(lesson.title + "\n" + date + "  " + lesson.time())
+        new LakeDialog.Builder(app).setTitle(lesson.title + "\n" + date + "  " + lesson.time())
                 .setItems(choices, (d, index) -> {
                     if (index == 2) { edit(series, series.day); return; }
                     if (index == 0) { reschedule(series, source, lesson, date); return; }
-                    new AlertDialog.Builder(app).setTitle("仅停课这一次？")
+                    new LakeDialog.Builder(app).setTitle("仅停课这一次？")
                             .setMessage(date + "  " + lesson.title + "\n本次提醒同时取消，可在课表设置恢复。")
                             .setNegativeButton("取消", null).setPositiveButton("确认停课", (confirm, w) ->
                                     replace(series, series.change(source, null), date)).show();
@@ -285,10 +290,10 @@ final class CourseTable {
         ScrollView scroll = new ScrollView(app);
         scroll.addView(body);
         app.label(body, "仅调整本次，沿用课程提醒。原定 " + series.originalDate(anchor, source)
-                + "  " + series.time(), 14, MainActivity.MUTED);
+                + "  " + series.time(), 14, app.look.muted);
         LocalDate[] date = {initial};
         Button day = app.button(body, initial.toString(), () -> {}, false);
-        day.setOnClickListener(v -> new DatePickerDialog(app, (picker, y, m, d) -> {
+        day.setOnClickListener(v -> new LakePickers.Date(app, (picker, y, m, d) -> {
             date[0] = LocalDate.of(y, m + 1, d);
             day.setText(date[0].toString());
         }, date[0].getYear(), date[0].getMonthValue() - 1, date[0].getDayOfMonth()).show());
@@ -297,9 +302,9 @@ final class CourseTable {
         timeButton(row, "开始", times, 0);
         timeButton(row, "结束", times, 1);
         EditText room = app.field(body, "教室（选填）", lesson.room, InputType.TYPE_CLASS_TEXT, false);
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("调课 · " + lesson.title).setView(scroll)
+        LakeDialog dialog = new LakeDialog.Builder(app).setTitle("调课 · " + lesson.title).setView(scroll)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null).show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (!times[1].isAfter(times[0])) { toast("结束时间需晚于开始时间"); return; }
             String where = MainActivity.value(room).trim();
             if (where.length() > 100) { room.setError("教室最多 100 字"); return; }
@@ -315,7 +320,7 @@ final class CourseTable {
                         (other.original == series && other.originalWeek == source)) continue;
                 if (other.day == date[0].getDayOfWeek().getValue() && other.active(targetWeek)
                         && times[0].isBefore(other.end) && times[1].isAfter(other.start)) {
-                    new AlertDialog.Builder(app).setTitle("上课时间重叠")
+                    new LakeDialog.Builder(app).setTitle("上课时间重叠")
                             .setMessage(other.title + "  " + other.time() + "，仍要调整吗？")
                             .setNegativeButton("返回修改", null)
                             .setPositiveButton("继续", (d, w) -> apply.run()).show();
@@ -326,12 +331,12 @@ final class CourseTable {
         });
     }
 
-    private void changes(LinearLayout body, AlertDialog settings) {
+    private void changes(LinearLayout body, LakeDialog settings) {
         boolean first = true;
         for (Course series : courses) {
             for (int source : series.changes.keySet()) {
                 if (first) {
-                    app.label(body, "调停课记录 · 点按恢复", 16, MainActivity.INK).setTypeface(Typeface.DEFAULT_BOLD);
+                    app.label(body, "调停课记录 · 点按恢复", 16, app.look.ink).setTypeface(app.look.face(app, true), Typeface.BOLD);
                     first = false;
                 }
                 Course.Move move = series.changes.get(source);
@@ -339,7 +344,7 @@ final class CourseTable {
                 String summary = series.title + "  " + original + "  " + series.time() + "\n"
                         + (move == null ? "本次停课" : "改至 " + anchor.plusDays(move.dayOffset) + "  "
                         + move.start.format(CLOCK) + "–" + move.end.format(CLOCK) + "  " + move.room);
-                action(body, summary, () -> new AlertDialog.Builder(app).setTitle("恢复原安排和提醒？")
+                action(body, summary, () -> new LakeDialog.Builder(app).setTitle("恢复原安排和提醒？")
                         .setMessage(summary).setNegativeButton("取消", null).setPositiveButton("恢复", (d, w) -> {
                             if (replace(series, series.restore(source), original)) settings.dismiss();
                         }).show());
@@ -348,11 +353,12 @@ final class CourseTable {
     }
 
     private TextView action(LinearLayout row, String title, Runnable task) {
-        TextView button = app.label(row, title, 13, MainActivity.ACCENT);
+        TextView button = app.label(row, title, 13, app.look.accent);
         button.setPadding(app.dp(7), 0, app.dp(7), 0);
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(app.dp(40));
         button.setFocusable(true);
+        app.look.feedback(button);
         button.setOnClickListener(v -> task.run());
         return button;
     }
@@ -364,7 +370,7 @@ final class CourseTable {
 
     private void migrate() {
         SharedPreferences local = CourseStore.local(app);
-        new AlertDialog.Builder(app).setTitle("合并到 " + app.person() + "？")
+        new LakeDialog.Builder(app).setTitle("合并到 " + app.person() + "？")
                 .setMessage("课程、调停课、作业、考试和提醒设置将上传到当前账号。本机原件保留。账号已有课程时，新增课程按账号的第一周计算。")
                 .setNegativeButton("取消", null).setPositiveButton("合并", (d, w) -> {
                     try {
@@ -378,34 +384,34 @@ final class CourseTable {
         body.setPadding(app.dp(18), 0, app.dp(18), app.dp(12));
         ScrollView scroll = new ScrollView(app);
         scroll.addView(body);
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("课表设置").setView(scroll)
+        LakeDialog dialog = new LakeDialog.Builder(app).setTitle("课表设置").setView(scroll)
                 .setNegativeButton("关闭", null).create();
         app.button(body, "添加课表到桌面", () -> {
             dialog.dismiss();
             CourseWidget.pin(app);
         }, true);
-        app.button(body, "小组件主题与透明度", () -> {
+        action(body, "小组件主题与透明度", () -> {
             dialog.dismiss();
             WidgetStyle.settings(app);
-        }, false);
-        app.button(body, "课程配色", () -> {
+        });
+        action(body, "课程配色", () -> {
             dialog.dismiss();
             new SubjectColors(app).choose(app, courses, () -> {
                 refresh();
                 CourseWidget.refresh(app);
             });
-        }, false);
+        });
         changes(body, dialog);
-        app.label(body, "第一周决定单双周。修改后，课程与调停课日期同时平移，作业和考试日期不变。", 13, MainActivity.MUTED);
+        app.label(body, "第一周决定单双周。修改后，课程与调停课日期同时平移，作业和考试日期不变。", 13, app.look.muted);
         app.button(body, "第一周周一  " + anchor, () -> {
             dialog.dismiss();
-            new DatePickerDialog(app, (picker, year, month, day) -> {
+            new LakePickers.Date(app, (picker, year, month, day) -> {
                 LocalDate start = Course.monday(LocalDate.of(year, month + 1, day));
                 if (save(start, new ArrayList<>(courses))) { weekOffset = 0; refresh(); }
             }, anchor.getYear(), anchor.getMonthValue() - 1, anchor.getDayOfMonth()).show();
         }, false);
         if (storage.cloud) {
-            app.label(body, app.person() + " · " + storage.status() + " · 同步课程、调停课、作业和考试", 13, MainActivity.MUTED);
+            app.label(body, app.person() + " · " + storage.status() + " · 同步课程、调停课、作业和考试", 13, app.look.muted);
             app.button(body, storage.conflict() ? "选择课表版本" : "立即同步", () -> {
                 dialog.dismiss();
                 if (storage.conflict()) resolve(); else app.syncNow();
@@ -414,12 +420,12 @@ final class CourseTable {
         } else {
             app.button(body, "登录并同步课表", () -> { dialog.dismiss(); app.login(); }, false);
         }
-        app.label(body, "点课程可设置上课提醒。通知授权仅对本设备生效。", 13, MainActivity.MUTED);
+        app.label(body, "点课程可设置上课提醒。通知授权仅对本设备生效。", 13, app.look.muted);
         if (!CourseAlarm.notifications(app)) app.button(body, "开启通知", () -> {
             dialog.dismiss(); notificationSettings();
         }, false);
         if (!CourseAlarm.exact(app)) {
-            app.label(body, "当前为普通提醒，系统省电时可能延迟。", 13, MainActivity.MUTED);
+            app.label(body, "当前为普通提醒，系统省电时可能延迟。", 13, app.look.muted);
             app.button(body, "允许准时提醒", () -> {
                 dialog.dismiss();
                 try {
@@ -428,7 +434,7 @@ final class CourseTable {
                 } catch (android.content.ActivityNotFoundException error) { toast("请在系统中允许闹钟和提醒"); }
             }, false);
         }
-        app.label(body, "全部课程 · " + courses.size(), 16, MainActivity.INK).setTypeface(Typeface.DEFAULT_BOLD);
+        app.label(body, "全部课程 · " + courses.size(), 16, app.look.ink).setTypeface(app.look.face(app, true), Typeface.BOLD);
         for (Course c : courses) {
             action(body, DAYS[c.day - 1] + "  " + c.time() + "  " + c.pattern() + "\n" + c.title, () -> {
                 dialog.dismiss(); edit(c, c.day);
@@ -456,7 +462,7 @@ final class CourseTable {
                         + "\n所选课表将覆盖另一份，包括调停课、作业、考试和提醒设置。";
             } catch (JSONException invalid) { return; }
         }
-        AlertDialog.Builder dialog = new AlertDialog.Builder(app).setTitle("选择保留的课表").setMessage(message)
+        LakeDialog.Builder dialog = new LakeDialog.Builder(app).setTitle("选择保留的课表").setMessage(message)
                 .setNegativeButton("稍后", null).setPositiveButton("保留本机", (d, w) -> {
                     if (revision != storage.revision() || !app.owns(this)) { toast("课表已更新，请重新选择"); return; }
                     if (readable && storage.save(anchor, courses, items)) {
@@ -511,6 +517,7 @@ final class CourseTable {
         items = study;
         CourseAlarm.schedule(app);
         CourseWidget.refresh(app);
+        DesktopWidget.refresh(app);
         refresh();
         if (storage.cloud) app.syncCourses();
         if (enable) {
@@ -547,19 +554,19 @@ final class CourseTable {
         ScrollView scroll = new ScrollView(app);
         scroll.addView(form);
         if (draft && !row.optString("periods").isEmpty())
-            app.label(form, "截图节次  " + row.optString("periods"), 14, MainActivity.ACCENT);
+            app.label(form, "截图节次  " + row.optString("periods"), 14, app.look.accent);
         EditText name = app.field(form, "课程名称", row.optString("title"), InputType.TYPE_CLASS_TEXT, false);
         EditText room = app.field(form, "教室（选填）", row.optString("room"), InputType.TYPE_CLASS_TEXT, false);
         LinearLayout repeat = app.row(form);
         Button weekday = app.button(repeat, day[0] == 0 ? "选择星期" : DAYS[day[0] - 1], () -> {}, false);
-        weekday.setOnClickListener(v -> new AlertDialog.Builder(app).setTitle("上课日")
-                .setItems(DAYS, (dialog, index) -> {
+        weekday.setOnClickListener(v -> new LakeDialog.Builder(app).setTitle("上课日")
+                .setSingleChoiceItems(DAYS, day[0] - 1, (dialog, index) -> {
                     day[0] = index + 1;
                     weekday.setText(DAYS[index]);
                 }).show());
         Button pattern = app.button(repeat, PATTERNS[parity[0]], () -> {}, false);
-        pattern.setOnClickListener(v -> new AlertDialog.Builder(app).setTitle("重复周次")
-                .setItems(PATTERNS, (dialog, index) -> {
+        pattern.setOnClickListener(v -> new LakeDialog.Builder(app).setTitle("重复周次")
+                .setSingleChoiceItems(PATTERNS, parity[0], (dialog, index) -> {
                     parity[0] = index;
                     pattern.setText(PATTERNS[index]);
                 }).show());
@@ -571,25 +578,27 @@ final class CourseTable {
         String[] choices = new String[LEADS.length];
         for (int i = 0; i < LEADS.length; i++) choices[i] = reminder(LEADS[i]);
         Button alert = app.button(form, "上课提醒 · " + reminder(lead[0]), () -> {}, false);
-        alert.setOnClickListener(v -> new AlertDialog.Builder(app).setTitle("上课提醒")
-                .setItems(choices, (dialog, index) -> {
+        alert.setOnClickListener(v -> new LakeDialog.Builder(app).setTitle("上课提醒")
+                .setSingleChoiceItems(choices, java.util.Arrays.binarySearch(LEADS, lead[0]), (dialog, index) -> {
                     lead[0] = LEADS[index];
                     alert.setText("上课提醒 · " + choices[index]);
                 }).show());
-        app.label(form, "第一周周一 " + monday + " · 可在课表设置中调整", 12, MainActivity.MUTED);
+        app.label(form, "第一周周一 " + monday + " · 可在课表设置中调整", 12, app.look.muted);
         LinearLayout weeks = app.row(form);
         LinearLayout left = app.column(), right = app.column();
+        left.setPadding(0, 0, app.dp(5), 0);
+        right.setPadding(app.dp(5), 0, 0, 0);
         weeks.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
         weeks.addView(right, new LinearLayout.LayoutParams(0, -2, 1));
         EditText first = app.field(left, "起始周", row.optString("first", "1"), InputType.TYPE_CLASS_NUMBER, false);
         EditText last = app.field(right, "结束周（可空）", row.optInt("last") == 0 ? "" : row.optString("last"),
                 InputType.TYPE_CLASS_NUMBER, false);
-        AlertDialog.Builder builder = new AlertDialog.Builder(app)
+        LakeDialog.Builder builder = new LakeDialog.Builder(app)
                 .setTitle(draft ? "校对课程" : original == null ? "添加课程" : "编辑课程").setView(scroll)
                 .setNegativeButton("取消", null).setPositiveButton(draft ? "确认" : "保存", null);
         if (original != null) builder.setNeutralButton("删除", null);
-        AlertDialog dialog = builder.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+        LakeDialog dialog = builder.show();
+        dialog.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String title = MainActivity.value(name).trim();
             if (title.isEmpty() || title.length() > 100) { name.setError("请填写 1–100 字的课程名"); return; }
             if (MainActivity.value(room).length() > 100) { room.setError("教室最多 100 字"); return; }
@@ -627,8 +636,8 @@ final class CourseTable {
             refresh();
             dialog.dismiss();
         });
-        if (original != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
-                new AlertDialog.Builder(app).setTitle("删除整门课程、调停课和提醒？").setMessage(original.title)
+        if (original != null) dialog.getButton(LakeDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                new LakeDialog.Builder(app).setTitle("删除整门课程、调停课和提醒？").setMessage(original.title)
                         .setNegativeButton("取消", null).setPositiveButton("删除", (confirm, which) -> {
                             List<Course> next = new ArrayList<>(courses);
                             if (!next.remove(original)) { toast("课表已更新，请重新打开课程"); return; }
@@ -641,7 +650,7 @@ final class CourseTable {
                 () -> {}, false);
         button.setOnClickListener(v -> {
             LocalTime at = times[index] == null ? LocalTime.of(8 + index, 0) : times[index];
-            new TimePickerDialog(app, (picker, hour, minute) -> {
+            new LakePickers.Time(app, (picker, hour, minute) -> {
                 times[index] = LocalTime.of(hour, minute);
                 button.setText(title + " " + times[index].format(CLOCK));
             }, at.getHour(), at.getMinute(), true).show();

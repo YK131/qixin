@@ -1,0 +1,20 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/desk_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/desk_back" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:scaleType="fitXY" android:src="@drawable/course_glass" />
+    <ImageView android:id="@+id/desk_scene" style="@style/DeskScene" />
+    <LinearLayout android:id="@+id/desk_inner" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="6dp">
+        <LinearLayout android:id="@+id/desk_header" android:layout_width="match_parent" android:layout_height="32dp"
+            android:gravity="center_vertical">
+            <ImageView android:id="@+id/desk_icon" android:layout_width="18dp" android:layout_height="18dp"
+                android:layout_marginEnd="6dp" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/desk_heading" style="@style/DeskTitle" android:layout_width="0dp" android:layout_weight="1" />
+            <TextView android:id="@+id/desk_prev" style="@style/DeskControl" android:text="‹" android:contentDescription="上个月" />
+            <TextView android:id="@+id/desk_action" style="@style/DeskControl" />
+            <TextView android:id="@+id/desk_next" style="@style/DeskControl" android:text="›" android:contentDescription="下个月" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/desk_body" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="vertical" android:gravity="center_vertical" />
+    </LinearLayout>
+</FrameLayout>

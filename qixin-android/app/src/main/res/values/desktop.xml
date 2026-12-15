@@ -1,0 +1,65 @@
+<resources>
+    <item name="snow_switch" type="id" />
+    <string name="desk_today_desc">时钟、下一节课和今日进度</string>
+    <string name="desk_month_desc">切换月份，点日期查看安排</string>
+    <string name="desk_tasks_desc">查看完成进度，快速添加待办</string>
+    <string name="desk_agenda_desc">按时间查看近期安排</string>
+    <string name="desk_homework_desc">按截止时间查看作业</string>
+    <string name="desk_exams_desc">查看考试时间和考场</string>
+    <string name="desk_focus_desc">开始、暂停或继续专注</string>
+    <string name="desk_reading_desc">每日一句，轻触换签</string>
+    <string name="desk_weather_desc">动态天气、降雪提醒与逐小时气温</string>
+    <string name="desk_news_desc">最近发布的学院通知</string>
+    <string name="desk_mood_desc">回顾本周记录，记下心情</string>
+    <string name="desk_inbox_desc">快速记下本机草稿</string>
+    <string name="desk_quick_desc">待办、心情、随笔与更多</string>
+    <style name="DeskScene">
+        <item name="android:layout_width">134dp</item>
+        <item name="android:layout_height">64dp</item>
+        <item name="android:layout_gravity">bottom|end</item>
+        <item name="android:src">@drawable/lake_hills</item>
+        <item name="android:alpha">0.36</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="DeskPreview">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="DeskText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">13dp</item>
+        <item name="android:textColor">#1D4138</item>
+    </style>
+    <style name="DeskTitle" parent="DeskText">
+        <item name="android:textStyle">bold</item>
+        <item name="android:drawablePadding">5dp</item>
+        <item name="android:textSize">15dp</item>
+    </style>
+    <style name="DeskSubtitle" parent="DeskText">
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:textSize">12dp</item>
+        <item name="android:textColor">#385952</item>
+    </style>
+    <style name="DeskControl" parent="DeskText">
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">6dp</item>
+        <item name="android:minWidth">32dp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="DeskCell" parent="DeskText">
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:layout_marginHorizontal">1dp</item>
+    </style>
+</resources>

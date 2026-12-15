@@ -1,0 +1,50 @@
+<resources>
+    <style name="QixinTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:colorAccent">#246B56</item>
+        <item name="android:colorControlActivated">#246B56</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="LakePicker" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:datePickerStyle">@style/LakeDate</item>
+        <item name="android:timePickerStyle">@style/LakeTime</item>
+        <item name="android:windowBackground">@drawable/lake_surface</item>
+        <item name="android:windowAnimationStyle">@style/LakeMotion</item>
+        <item name="android:windowElevation">16dp</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+        <item name="android:colorAccent">#246B56</item>
+        <item name="android:colorPrimary">#255F50</item>
+        <item name="android:colorControlActivated">#246B56</item>
+        <item name="android:textColorPrimary">#193A31</item>
+        <item name="android:textColorSecondary">#48645B</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="LakePickerDark" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/lake_surface</item>
+        <item name="android:windowAnimationStyle">@style/LakeMotion</item>
+        <item name="android:windowElevation">16dp</item>
+        <item name="android:colorAccent">#89DDBF</item>
+        <item name="android:colorPrimary">#235447</item>
+        <item name="android:colorControlActivated">#89DDBF</item>
+        <item name="android:textColorPrimary">#ECF6F4</item>
+        <item name="android:textColorSecondary">#BCCEC8</item>
+    </style>
+    <style name="LakeDate" parent="android:style/Widget.Material.Light.DatePicker">
+        <item name="android:headerBackground">@drawable/lake_picker_header</item>
+    </style>
+    <style name="LakeTime" parent="android:style/Widget.Material.Light.TimePicker">
+        <item name="android:headerBackground">@drawable/lake_picker_header</item>
+    </style>
+    <style name="LakePanel" parent="LakePicker">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowMinWidthMajor">0dp</item>
+        <item name="android:windowMinWidthMinor">0dp</item>
+        <item name="android:windowSoftInputMode">adjustResize|stateAlwaysHidden</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+    </style>
+    <style name="LakeMotion" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/lake_enter</item>
+        <item name="android:windowExitAnimation">@anim/lake_exit</item>
+    </style>
+    <item type="id" name="panel_primary" />
+</resources>

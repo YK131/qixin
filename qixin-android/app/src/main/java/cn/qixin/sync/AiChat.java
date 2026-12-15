@@ -1,6 +1,5 @@
 package cn.qixin.sync;
 
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -133,12 +132,12 @@ final class AiChat {
         head.setPadding(app.dp(10), app.dp(1), app.dp(6), app.dp(1));
         LinearLayout bar = app.row(head);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView mark = app.label(bar, "栖", 16, MainActivity.ACCENT);
+        TextView mark = app.label(bar, "栖", 16, app.look.accent);
         mark.setGravity(Gravity.CENTER);
-        mark.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        mark.setTypeface(app.look.face(app, true), Typeface.BOLD);
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         mark.setPadding(0, 0, 0, 0);
-        mark.setBackground(app.background(0xffdeeee6, 13));
+        mark.setBackground(app.background(app.look.soft, 13));
         bar.setWeightSum(1);
         LinearLayout.LayoutParams markSize = new LinearLayout.LayoutParams(app.dp(36), app.dp(36));
         markSize.setMarginEnd(app.dp(8));
@@ -146,10 +145,10 @@ final class AiChat {
 
         LinearLayout identity = app.column();
         bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView name = app.label(identity, "栖心 AI", 18, MainActivity.INK);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView name = app.label(identity, "栖心 AI", 18, app.look.ink);
+        name.setTypeface(app.look.face(app, true), Typeface.BOLD);
         name.setPadding(0, 0, 0, 0);
-        TextView model = app.label(identity, config == null ? "连接 API 开始聊天" : config.model, 11, MainActivity.MUTED);
+        TextView model = app.label(identity, config == null ? "连接 API 开始聊天" : config.model, 11, app.look.muted);
         model.setSingleLine(true);
         model.setEllipsize(TextUtils.TruncateAt.END);
         model.setPadding(0, 0, 0, 0);
@@ -159,7 +158,7 @@ final class AiChat {
 
         LinearLayout compose = app.chatComposer();
         compose.setPadding(app.dp(10), app.dp(4), app.dp(10), app.dp(3));
-        notice = app.label(compose, "", 13, MainActivity.MUTED);
+        notice = app.label(compose, "", 13, app.look.muted);
         notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         notice.setPadding(app.dp(5), 0, app.dp(5), app.dp(2));
         attachments = app.column();
@@ -170,13 +169,14 @@ final class AiChat {
         input = new EditText(app);
         int type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
         input.setInputType(type);
-        input.setTextColor(MainActivity.INK);
-        input.setHintTextColor(MainActivity.MUTED);
-        input.setTextSize(16);
+        input.setTextColor(app.look.ink);
+        input.setHintTextColor(app.look.muted);
+        app.look.text(input, 16, false);
+        input.setHintTextColor(app.look.muted);
         input.setHint("输入消息");
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setPadding(app.dp(10), app.dp(11), app.dp(8), app.dp(10));
-        input.setBackground(app.background(0xfff3f7f5, 16));
+        input.setBackground(app.background(app.look.field, 16));
         input.setMinHeight(app.dp(48));
         input.setMaxLines(4);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12000)});
@@ -234,25 +234,25 @@ final class AiChat {
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(app.dp(12), app.dp(16), app.dp(12), app.dp(28));
             transcript.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
-            TextView intro = app.label(empty, "聊点什么？", 30, MainActivity.INK);
+            TextView intro = app.label(empty, "聊点什么？", 30, app.look.ink);
             intro.setGravity(Gravity.CENTER);
-            intro.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            TextView detail = app.label(empty, "发送一条消息，或添加文件一起讨论。", 14, MainActivity.MUTED);
+            intro.setTypeface(app.look.face(app, true), Typeface.BOLD);
+            TextView detail = app.label(empty, "发送一条消息，或添加文件一起讨论。", 14, app.look.muted);
             detail.setGravity(Gravity.CENTER);
             return;
         }
         for (ChatStore.Turn turn : turns) {
             userMessage(turn.prompt, turn.filenames);
             LinearLayout answer = bubble(false);
-            app.label(answer, "栖心 AI", 12, MainActivity.ACCENT).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            TextView reply = app.label(answer, turn.reply, 16, MainActivity.INK);
+            app.label(answer, "栖心 AI", 12, app.look.accent).setTypeface(app.look.face(app, true), Typeface.BOLD);
+            TextView reply = app.label(answer, turn.reply, 16, app.look.ink);
             reply.setLineSpacing(app.dp(4), 1f);
             reply.setTextIsSelectable(true);
             compactButton(app.row(answer), "复制回复", () -> copy(turn.reply));
         }
         if (sending) {
             userMessage(draft.trim(), filenames(files));
-            TextView pending = app.label(bubble(false), "正在回复…", 14, MainActivity.MUTED);
+            TextView pending = app.label(bubble(false), "正在回复…", 14, app.look.muted);
             pending.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
     }
@@ -260,16 +260,16 @@ final class AiChat {
     private void userMessage(String prompt, List<String> names) {
         LinearLayout bubble = bubble(true);
         if (!prompt.isEmpty()) {
-            TextView text = app.label(bubble, prompt, 16, MainActivity.INK);
+            TextView text = app.label(bubble, prompt, 16, app.look.ink);
             text.setLineSpacing(app.dp(3), 1f);
             text.setTextIsSelectable(true);
         }
-        for (String name : names) app.label(bubble, name, 13, MainActivity.MUTED);
+        for (String name : names) app.label(bubble, name, 13, app.look.muted);
     }
 
     private LinearLayout bubble(boolean user) {
         LinearLayout box = app.column();
-        box.setBackground(app.background(user ? 0xffdceee6 : 0xedffffff, 19));
+        box.setBackground(app.background(user ? app.look.soft : app.look.field, 19));
         box.setPadding(app.dp(13), app.dp(6), app.dp(13), app.dp(6));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(user ? -2 : -1, -2);
         size.gravity = user ? Gravity.END : Gravity.START;
@@ -286,7 +286,7 @@ final class AiChat {
         if (!sending) for (AiAttachment file : files) {
             LinearLayout row = app.row(attachments);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = app.label(row, file.name, 13, MainActivity.INK);
+            TextView title = app.label(row, file.name, 13, app.look.ink);
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
@@ -341,23 +341,23 @@ final class AiChat {
         secret.setHint(config == null ? "输入 API 密钥" : "留空保留当前密钥");
         Button discover = app.button(form, "获取模型", () -> {}, false);
         android.widget.TextView note = app.label(form,
-                "使用兼容 Chat Completions 的接口。消息和附件只会发送到上方配置的 API。", 13, MainActivity.MUTED);
+                "使用兼容 Chat Completions 的接口。消息和附件只会发送到上方配置的 API。", 13, app.look.muted);
         ScrollView scroll = new ScrollView(app);
         scroll.setFillViewport(false);
         scroll.addView(form);
-        AlertDialog.Builder builder = new AlertDialog.Builder(app).setTitle("AI API 设置").setView(scroll)
+        LakeDialog.Builder builder = new LakeDialog.Builder(app).setTitle("AI API 设置").setView(scroll)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null);
         if (config != null) builder.setNeutralButton("清除配置", null);
-        AlertDialog dialog = builder.create();
+        LakeDialog dialog = builder.create();
         dialog.show();
         discover.setOnClickListener(view -> fetchModels(dialog, discover, address, model, secret, note));
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+        dialog.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 AiApi.Access access = enteredAccess(address, secret);
                 AiApi.Config next = new AiApi.Config(access.endpoint.toString(), MainActivity.value(model), access.key);
                 boolean destinationChanged = config != null && !next.endpoint.equals(config.endpoint);
                 if (destinationChanged && (!turns.isEmpty() || !files.isEmpty())) {
-                    new AlertDialog.Builder(app).setTitle("切换 AI 接口")
+                    new LakeDialog.Builder(app).setTitle("切换 AI 接口")
                             .setMessage("会保留本机聊天记录。新接口只接收在该地址继续发送的内容，已选附件会取消。")
                             .setNegativeButton("继续编辑", null)
                             .setPositiveButton("确认切换", (confirm, which) -> saveConfig(next, true, dialog, note)).show();
@@ -366,8 +366,8 @@ final class AiChat {
                 note.setText(error.getMessage());
             }
         });
-        if (config != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
-                new AlertDialog.Builder(app).setTitle("清除 AI 配置？")
+        if (config != null) dialog.getButton(LakeDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
+                new LakeDialog.Builder(app).setTitle("清除 AI 配置？")
                         .setMessage("将从这台设备移除 API 密钥。已保存的对话仍可查看。")
                         .setNegativeButton("取消", null).setPositiveButton("清除", (confirm, which) -> {
                             secrets.clear();
@@ -391,7 +391,7 @@ final class AiChat {
         return new AiApi.Access(target, supplied);
     }
 
-    private void fetchModels(AlertDialog settings, Button button, EditText address, EditText model,
+    private void fetchModels(LakeDialog settings, Button button, EditText address, EditText model,
                              EditText secret, TextView status) {
         AiApi.Access access;
         try {
@@ -447,9 +447,18 @@ final class AiChat {
         EditText search = app.field(form, "搜索模型", "", InputType.TYPE_CLASS_TEXT, false);
         search.setHint("输入模型名");
         ListView list = new ListView(app);
+        list.setId(android.R.id.list);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        list.setDividerHeight(app.dp(6));
         int height = Math.min(app.dp(300), app.getResources().getDisplayMetrics().heightPixels / 3);
-        form.addView(list, new LinearLayout.LayoutParams(-1, height));
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(app, android.R.layout.simple_list_item_1, new ArrayList<>(models));
+        form.addView(list, new LinearLayout.LayoutParams(-1, height, 1));
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(app, R.layout.lake_model, new ArrayList<>(models)) {
+            @Override public View getView(int position, View view, android.view.ViewGroup parent) {
+                android.widget.TextView row = (android.widget.TextView) super.getView(position, view, parent);
+                LakeUi.option(app, row, false);
+                return row;
+            }
+        };
         list.setAdapter(adapter);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
@@ -462,17 +471,16 @@ final class AiChat {
             }
             @Override public void afterTextChanged(Editable text) {}
         });
-        AlertDialog selector = new AlertDialog.Builder(app).setTitle("选择模型").setView(form)
+        LakeDialog selector = new LakeDialog.Builder(app).setTitle("选择模型").setView(form)
                 .setNegativeButton("取消", null).create();
         list.setOnItemClickListener((parent, row, position, id) -> {
             model.setText(adapter.getItem(position));
             selector.dismiss();
         });
-        selector.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         selector.show();
     }
 
-    private void saveConfig(AiApi.Config next, boolean clearAttachments, AlertDialog dialog, android.widget.TextView note) {
+    private void saveConfig(AiApi.Config next, boolean clearAttachments, LakeDialog dialog, android.widget.TextView note) {
         try {
             secrets.save(next.endpoint.toString(), next.model, next.key);
             config = next;
@@ -517,7 +525,7 @@ final class AiChat {
                         DateUtils.MINUTE_IN_MILLIS).toString();
                 entries[i] = conversation.title + "\n" + date;
             }
-            new AlertDialog.Builder(app).setTitle("历史会话")
+            new LakeDialog.Builder(app).setTitle("历史会话")
                     .setSingleChoiceItems(entries, selected, (dialog, which) -> {
                         dialog.dismiss();
                         switchConversation(conversations.get(which).id);

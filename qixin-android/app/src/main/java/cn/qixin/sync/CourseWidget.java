@@ -208,13 +208,19 @@ public final class CourseWidget extends AppWidgetProvider {
 
     private static RemoteViews layouts(Context context, int id, WidgetSchedule schedule, boolean empty,
                                        Bundle options) {
+        return responsive(options, (width, height) -> render(context, id, schedule, empty, width, height));
+    }
+
+    interface Renderer { RemoteViews render(int width, int height); }
+
+    static RemoteViews responsive(Bundle options, Renderer renderer) {
         if (Build.VERSION.SDK_INT >= 31) {
             List<SizeF> sizes = options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES);
             if (sizes != null && !sizes.isEmpty() && sizes.size() <= 16) {
                 Map<SizeF, RemoteViews> views = new LinkedHashMap<>();
                 for (SizeF size : sizes) {
                     if (size == null || size.getWidth() <= 0 || size.getHeight() <= 0) continue;
-                    views.put(size, render(context, id, schedule, empty, (int) size.getWidth(), (int) size.getHeight()));
+                    views.put(size, renderer.render((int) size.getWidth(), (int) size.getHeight()));
                 }
                 if (!views.isEmpty()) return new RemoteViews(views);
             }
@@ -223,8 +229,8 @@ public final class CourseWidget extends AppWidgetProvider {
         int width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250);
         int tall = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height);
         int wide = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width);
-        return new RemoteViews(render(context, id, schedule, empty, wide, height),
-                render(context, id, schedule, empty, width, tall));
+        return new RemoteViews(renderer.render(wide, height),
+                renderer.render(width, tall));
     }
 
     private static String location(Course course) {
@@ -242,23 +248,24 @@ public final class CourseWidget extends AppWidgetProvider {
             cell.setTextViewText(R.id.number, Integer.toString(day.getDayOfMonth()));
             cell.setViewVisibility(R.id.dot, occupied[i] ? View.VISIBLE : View.INVISIBLE);
             cell.setContentDescription(R.id.cell, day.format(DATE) + Course.DAYS[i] + (occupied[i] ? " 有课" : " 无课"));
+            cell.setImageViewResource(R.id.dot, style.focus);
             if (day.equals(date)) {
-                cell.setInt(R.id.cell, "setBackgroundResource", R.drawable.course_focus);
-                cell.setTextColor(R.id.weekday, 0xffe0f3ea);
+                cell.setInt(R.id.cell, "setBackgroundResource", style.focus);
+                cell.setTextColor(R.id.weekday, 0xffffffff);
                 cell.setTextColor(R.id.number, 0xffffffff);
-                cell.setImageViewResource(R.id.dot, R.drawable.course_badge);
+                cell.setImageViewResource(R.id.dot, style.badge);
             } else {
-                cell.setTextColor(R.id.weekday, day.equals(today) ? 0xff21654e : style.secondary);
+                cell.setTextColor(R.id.weekday, day.equals(today) ? style.badgeInk : style.secondary);
                 cell.setTextColor(R.id.number, day.equals(today) ? 0xff18352d : style.ink);
-                if (style.theme == 1 && !day.equals(today)) cell.setImageViewResource(R.id.dot, R.drawable.course_badge);
-                if (day.equals(today)) cell.setInt(R.id.cell, "setBackgroundResource", R.drawable.course_badge);
+                if (style.dark && !day.equals(today)) cell.setImageViewResource(R.id.dot, style.badge);
+                if (day.equals(today)) cell.setInt(R.id.cell, "setBackgroundResource", style.badge);
                 cell.setOnClickPendingIntent(R.id.cell, move(context, id, i + 1 - date.getDayOfWeek().getValue()));
             }
             view.addView(R.id.strip, cell);
         }
     }
 
-    private static RemoteViews render(Context context, int id, WidgetSchedule page, boolean empty,
+    static RemoteViews render(Context context, int id, WidgetSchedule page, boolean empty,
                                       int width, int height) {
         boolean mini = width < 218;
         WidgetStyle style = new WidgetStyle(context);
@@ -274,7 +281,7 @@ public final class CourseWidget extends AppWidgetProvider {
         view.setOnClickPendingIntent(R.id.mode, mode(context, id, mini ? EXAMS : WEEK));
         view.setTextColor(R.id.day, style.ink);
         view.setTextColor(R.id.subject, page.focus == null ? style.ink :
-                style.colors.text(page.focus.title, style.theme == 1));
+                style.colors.text(page.focus.title, style.dark));
         view.setTextColor(R.id.details, style.secondary);
         view.setTextColor(R.id.countdown, style.accent);
         LocalDate date = page.date;
@@ -351,8 +358,8 @@ public final class CourseWidget extends AppWidgetProvider {
         view.setTextViewText(R.id.status, status);
         view.setContentDescription(R.id.switcher, canCycle ? status + "，切换课程" : status + "，打开课表");
         view.setOnClickPendingIntent(R.id.switcher, canCycle ? cycle(context, id, page.nextSelection) : target);
-        view.setInt(R.id.status, "setBackgroundResource", active ? R.drawable.course_focus : R.drawable.course_badge);
-        view.setTextColor(R.id.status, active ? 0xffffffff : 0xff21654e);
+        view.setInt(R.id.status, "setBackgroundResource", active ? style.focus : style.badge);
+        view.setTextColor(R.id.status, active ? 0xffffffff : style.badgeInk);
 
         if (mini) {
             textSize(view, R.id.subject, (width < 130 ? 15 : 16) * Math.min(style.scale(), height < 116 ? 1.05f : 1.15f));
@@ -399,7 +406,7 @@ public final class CourseWidget extends AppWidgetProvider {
             String phase = ended ? "已结束 · " : page.inProgress(c) ? "上课中 · " : "";
             row.setTextViewText(R.id.lesson, style.styled(phase + c.title + location(c)));
             row.setTextColor(R.id.slot, ended ? style.secondary : style.accent);
-            row.setTextColor(R.id.lesson, style.colors.text(c.title, style.theme == 1));
+            row.setTextColor(R.id.lesson, style.colors.text(c.title, style.dark));
             textSize(row, R.id.slot, 13 * Math.min(scale, 1.5f));
             textSize(row, R.id.lesson, 14 * Math.min(scale * style.scale(), 1.5f));
             view.addView(R.id.rows, row);
@@ -409,6 +416,7 @@ public final class CourseWidget extends AppWidgetProvider {
 
     private static void background(RemoteViews view, WidgetStyle style) {
         view.setImageViewResource(R.id.backdrop, style.background);
+        view.setInt(R.id.backdrop, "setColorFilter", style.tint);
         view.setInt(R.id.backdrop, "setImageAlpha", style.opacity * 255 / 100);
     }
 
@@ -455,7 +463,7 @@ public final class CourseWidget extends AppWidgetProvider {
             column.setTextViewText(R.id.weekday, name + " " + date.getDayOfMonth());
             textSize(column, R.id.weekday, Math.min(available / 2.5f, 12 * style.scale()));
             column.setTextColor(R.id.weekday, date.equals(today) ? 0xffffffff : style.secondary);
-            if (date.equals(today)) column.setInt(R.id.weekday, "setBackgroundResource", R.drawable.course_focus);
+            if (date.equals(today)) column.setInt(R.id.weekday, "setBackgroundResource", style.focus);
             column.setOnClickPendingIntent(R.id.column, open(context, id, date));
             List<Course> lessons = page.days.get(d);
             StringBuilder description = new StringBuilder(date.format(DATE)).append(Course.DAYS[d]);

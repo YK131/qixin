@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/desk_feature" android:layout_width="match_parent" android:layout_height="0dp"
+    android:layout_weight="2" android:gravity="center_vertical" android:orientation="vertical">
+    <TextView android:id="@+id/desk_main" style="@style/DeskTitle" android:layout_width="match_parent" />
+    <Chronometer android:id="@+id/desk_count" style="@style/DeskTitle" android:visibility="gone" />
+    <TextClock android:id="@+id/desk_clock" style="@style/DeskTitle" android:visibility="gone"
+        android:format12Hour="h:mm a" android:format24Hour="HH:mm" />
+    <TextView android:id="@+id/desk_sub" style="@style/DeskText" android:layout_width="match_parent" android:layout_marginTop="3dp" />
+</LinearLayout>

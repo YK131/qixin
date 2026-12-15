@@ -2,14 +2,12 @@ package cn.qixin.sync;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.animation.ValueAnimator;
 import android.content.SharedPreferences;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.content.res.ColorStateList;
-import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -60,10 +58,6 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 public final class MainActivity extends Activity {
-    static final int INK = 0xff1e2c28;
-    static final int MUTED = 0xff51635d;
-    static final int ACCENT = 0xff28614f;
-    static final int GOLD = 0xff79512c;
     private static final int BACKGROUND_PICKER = 21;
     private static final String CHAT_OPEN = "ai-chat-open";
     private static final String[] KINDS = {"task", "schedule", "mood", "note"};
@@ -77,6 +71,7 @@ public final class MainActivity extends Activity {
     private String token = "";
     private String username = "";
     private long cursor = 0;
+    private boolean hasSynced;
     private boolean busy = false;
     private boolean editing = false;
     private Dialog activeEditor;
@@ -112,7 +107,7 @@ public final class MainActivity extends Activity {
     private boolean workspaceVisible;
     private LinearLayout layout;
     private LinearLayout bottomNavigation;
-    private int textScale;
+    Appearance look;
     private LinearLayout page;
     private TextView status;
     private final Runnable poll = new Runnable() {
@@ -124,6 +119,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        look = new Appearance(this);
         glass = new Glass(this);
         tools = new ToolPages(this);
         ai = new AiChat(this);
@@ -131,15 +127,16 @@ public final class MainActivity extends Activity {
         workspace.restoreState(state);
         friends = new FriendsPage(this);
         SharedPreferences preferences = getPreferences(MODE_PRIVATE);
-        textScale = preferences.getInt("text-scale", 100);
         session = new SavedSession(preferences);
         restoreSession(preferences);
         courses = new CourseTable(this, ai);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        if (CourseWidget.OPEN.equals(getIntent().getAction())) openWidget(getIntent());
+        systemBars();
+        if (state != null) section = state.getInt("section", 0);
+        if (look.followWidget) CourseWidget.refresh(this);
+        if (DesktopWidget.OPEN.equals(getIntent().getAction())) openDesktop(getIntent());
+        else if (CourseWidget.OPEN.equals(getIntent().getAction())) openWidget(getIntent());
         else if (state != null && state.getBoolean(STATE_WORKSPACE_VISIBLE)) workspace.open();
         else if (preferences.getBoolean(CHAT_OPEN, false)) ai.show();
         else showRecords();
@@ -147,7 +144,74 @@ public final class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (CourseWidget.OPEN.equals(intent.getAction())) openWidget(intent);
+        if (DesktopWidget.OPEN.equals(intent.getAction())) openDesktop(intent);
+        else if (CourseWidget.OPEN.equals(intent.getAction())) openWidget(intent);
+    }
+
+    private void openDesktop(Intent intent) {
+        intent.setAction(null);
+        if (editing) {
+            Toast.makeText(this, "请先完成当前编辑", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String target = intent.getStringExtra("page");
+        LocalDate today = LocalDate.now();
+        long epoch = intent.getLongExtra("date", today.toEpochDay());
+        LocalDate date = epoch < today.minusYears(11).toEpochDay() || epoch > today.plusYears(11).toEpochDay()
+                ? today : LocalDate.ofEpochDay(epoch);
+        lastScreen = "";
+        section = 0;
+        switch (target == null ? "" : target) {
+            case "DAY": case "MONTH": case "AGENDA":
+                section = 1;
+                selectCalendarDay(date, "MONTH".equals(target) ? CalendarPanel.Mode.MONTH : CalendarPanel.Mode.DAY);
+                showRecords();
+                break;
+            case "HOMEWORK": case "EXAMS": case "ADD_WORK": case "ADD_EXAM":
+                showRecords();
+                StudyPanel panel = new StudyPanel(this, courses);
+                if (target.startsWith("ADD_")) panel.edit(null, "ADD_EXAM".equals(target));
+                else panel.show();
+                break;
+            case "FOCUS": tools.focus(); break;
+            case "WEATHER": tools.weather(); break;
+            case "NEWS": tools.news(); break;
+            case "MOOD": tools.report(); break;
+            case "INBOX": tools.inboxPage(); break;
+            case "DRAFT": tools.inboxPage(); tools.draft(); break;
+            case "AI": ai.show(); break;
+            case "QUICK":
+                tools.menu();
+                new LakeDialog.Builder(this).setTitle("快捷操作")
+                        .setItems(new String[]{"加待办", "加日程", "记心情", "写随笔", "随手记草稿", "专注计时", "栖心 AI"},
+                                (dialog, which) -> {
+                                    if (which < 4) newRecord(which);
+                                    else if (which == 4) tools.draft();
+                                    else if (which == 5) tools.focus();
+                                    else ai.show();
+                                }).show();
+                break;
+            case "TASK": case "SCHEDULE": case "ADD_MOOD": case "NOTE":
+                showRecords();
+                newRecord("TASK".equals(target) ? 0 : "SCHEDULE".equals(target) ? 1 : "ADD_MOOD".equals(target) ? 2 : 3);
+                break;
+            case "READING":
+                quoteOffset = intent.getIntExtra("offset", 0);
+                showRecords();
+                JSONObject quote = tools.quote(today, quoteOffset);
+                new LakeDialog.Builder(this).setTitle("今日一签")
+                        .setMessage(quote.optString("text") + "\n" + quote.optString("source") + "\n\n"
+                                + quote.optString("explanation") + "\n\n" + quote.optString("western"))
+                        .setPositiveButton("关闭", null).show();
+                break;
+            case "TASKS":
+                if (!signedIn()) { login(); break; }
+                showRecords();
+                break;
+            default:
+                courses.selectDate("COURSE".equals(target) ? date : today);
+                showRecords();
+        }
     }
 
     private void openWidget(Intent intent) {
@@ -166,12 +230,15 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putInt("section", section);
         state.putBoolean(STATE_WORKSPACE_VISIBLE, isWorkspaceScreen());
         workspace.saveState(state);
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == SnowJob.PERMISSION)
+            SnowJob.configure(this,grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
         if (requestCode == 121) courses.refresh();
         if (requestCode == ToolPages.MOCK_LOCATION_CHECK) tools.onMockLocationPermissionResult();
     }
@@ -227,14 +294,14 @@ public final class MainActivity extends Activity {
     GradientDrawable background(int color, int radius) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
-        drawable.setCornerRadius(dp(radius));
+        drawable.setCornerRadius(dp(Math.min(look.radius, radius)));
         return drawable;
     }
 
     TextView label(LinearLayout target, CharSequence text, int size, int color) {
         TextView view = new TextView(this);
         view.setText(text);
-        view.setTextSize(size * textScale / 100f);
+        look.text(view, size, false);
         view.setTextColor(color);
         view.setPadding(0, dp(5), 0, dp(6));
         target.addView(view);
@@ -251,7 +318,7 @@ public final class MainActivity extends Activity {
         courses.detach();
         boolean samePage = title.equals(lastScreen);
         int scrollOffset = samePage && pageScroll != null ? pageScroll.getScrollY() : 0;
-        boolean animate = !lastScreen.isEmpty() && !samePage && ValueAnimator.areAnimatorsEnabled();
+        boolean animate = !lastScreen.isEmpty() && !samePage && look.animate();
         lastScreen = title;
         syncLabel = null;
         int direction = slideDirection;
@@ -292,15 +359,19 @@ public final class MainActivity extends Activity {
             LinearLayout top = row(page);
             top.setGravity(android.view.Gravity.CENTER_VERTICAL);
             top.setPadding(dp(2), dp(3), dp(2), dp(9));
-            TextView today = label(top, title, 27, INK);
-            today.setTypeface(Typeface.DEFAULT_BOLD);
-            today.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            status = label(top, detail, 14, MUTED);
+            TextView today = label(top, title, 27, look.ink);
+            look.text(today, 27, true);
+            status = label(top, detail, 14, look.muted);
+            float available = dp(getResources().getConfiguration().screenWidthDp - 60);
+            if (today.getPaint().measureText(title) + status.getPaint().measureText(detail) > available) {
+                top.setOrientation(LinearLayout.VERTICAL);
+                status.setPadding(0, 0, 0, dp(4));
+            } else today.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         } else {
-            TextView heading = label(page, title, 32, INK);
-            heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            TextView heading = label(page, title, 32, look.ink);
+            look.text(heading, 30, true);
             heading.setPadding(0, dp(7), 0, 0);
-            status = label(page, detail, 13, MUTED);
+            status = label(page, detail, 13, look.muted);
             status.setPadding(0, dp(4), 0, dp(16));
         }
         setContentView(root);
@@ -319,10 +390,21 @@ public final class MainActivity extends Activity {
     boolean signedIn() { return !token.isEmpty(); }
     String person() { return username; }
     Map<String, JSONObject> records() { return records; }
-    void scale(int percent) {
-        textScale = percent;
-        getPreferences(MODE_PRIVATE).edit().putInt("text-scale", percent).apply();
+    private void systemBars() {
+        getWindow().getDecorView().setSystemUiVisibility(look.dark ? 0 :
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+
+    Bitmap previewImage() { return glass.previewImage(); }
+
+    void applyAppearance(Appearance next) {
+        next.save(this);
+        look = next;
+        glass.update(look);
+        systemBars();
         tools.settings();
+        CourseWidget.refresh(this);
+        DesktopWidget.refresh(this);
     }
 
     LinearLayout card(LinearLayout parent) {
@@ -330,7 +412,7 @@ public final class MainActivity extends Activity {
     }
 
     LinearLayout card(LinearLayout parent, int landscapeHeight) {
-        LinearLayout card = glass.pane(this, dp(24), true, dp(landscapeHeight));
+        LinearLayout card = glass.pane(this, dp(look.radius), dp(landscapeHeight));
         card.setPadding(dp(16), dp(10), dp(16), dp(12));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(0, dp(4), 0, dp(9));
@@ -339,8 +421,8 @@ public final class MainActivity extends Activity {
     }
 
     TextView title(LinearLayout parent, String text) {
-        TextView view = label(parent, text, 19, INK);
-        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView view = label(parent, text, 19, look.ink);
+        look.text(view, 19, true);
         return view;
     }
 
@@ -351,7 +433,7 @@ public final class MainActivity extends Activity {
     }
 
     private void navigation() {
-        LinearLayout nav = glass.pane(this, dp(24), true);
+        LinearLayout nav = glass.pane(this, dp(look.radius), 0);
         bottomNavigation = nav;
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setPadding(dp(5), dp(4), dp(2), dp(4));
@@ -359,6 +441,8 @@ public final class MainActivity extends Activity {
         lp.setMargins(dp(12), dp(2), dp(12), dp(8));
         layout.addView(nav, lp);
         String[] names = {"今日", "日历", "随笔", "工具", "AI", "好友"};
+        int[] icons = {R.drawable.nav_today, R.drawable.nav_calendar, R.drawable.nav_notes,
+                R.drawable.nav_tools, R.drawable.nav_ai, R.drawable.nav_friends};
         for (int i = 0; i < names.length; i++) {
             int target = i;
             Button tab = button(nav, names[i], () -> {
@@ -367,10 +451,20 @@ public final class MainActivity extends Activity {
                 showRecords();
             }, false);
             tab.setSelected(section == i);
-            tab.setTextSize(14);
-            tab.setTextColor(section == i ? ACCENT : MUTED);
+            int color = section == i ? look.accent : look.muted;
+            android.graphics.drawable.Drawable icon = getDrawable(icons[i]).mutate();
+            icon.setTint(color);
+            tab.setCompoundDrawablesRelativeWithIntrinsicBounds(null, icon, null, null);
+            tab.setCompoundDrawablePadding(dp(2));
+            tab.setTextSize(12);
+            tab.setTextColor(color);
+            tab.setPadding(0, dp(4), 0, dp(4));
+            tab.setSingleLine(true);
+            tab.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            LinearLayout.LayoutParams cell = (LinearLayout.LayoutParams) tab.getLayoutParams();
+            cell.setMargins(0, dp(1), dp(3), dp(1));
             tab.setBackground(new RippleDrawable(ColorStateList.valueOf(0x16396552),
-                    background(section == i ? 0xffdeeee6 : Color.TRANSPARENT, 16), background(Color.WHITE, 16)));
+                    background(section == i ? look.soft : Color.TRANSPARENT, 16), background(Color.WHITE, 16)));
         }
     }
 
@@ -389,7 +483,7 @@ public final class MainActivity extends Activity {
     }
 
     LinearLayout chatHeader() {
-        LinearLayout header = glass.pane(this, dp(22), true);
+        LinearLayout header = glass.pane(this, dp(look.radius), 0);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
         size.setMargins(dp(12), dp(8), dp(12), dp(2));
         layout.addView(header, 0, size);
@@ -397,7 +491,7 @@ public final class MainActivity extends Activity {
     }
 
     LinearLayout chatComposer() {
-        LinearLayout composer = glass.pane(this, dp(24), true);
+        LinearLayout composer = glass.pane(this, dp(look.radius), 0);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
         size.setMargins(dp(12), 0, dp(12), dp(6));
         layout.addView(composer, size);
@@ -470,7 +564,12 @@ public final class MainActivity extends Activity {
     void logout() { signOut(); }
     boolean owns(CourseTable table) { return courses == table; }
     void syncCourses() { refresh(false); }
+    boolean hasSynced() { return hasSynced; }
+    void updateDesktop() { if (hasSynced) DesktopData.sync(this); }
+
     private void switchCourses() {
+        hasSynced = false;
+        DesktopData.clear(this);
         courses.importer.cancel();
         courses.detach();
         courses = new CourseTable(this, ai);
@@ -560,34 +659,36 @@ public final class MainActivity extends Activity {
     Button button(LinearLayout target, String title, Runnable action, boolean filled) {
         Button view = new Button(this);
         view.setText(title);
-        view.setTextSize(15);
+        view.setTag(R.id.panel_primary, filled);
+        look.text(view, 15, false);
         view.setAllCaps(false);
-        view.setTextColor(filled ? Color.WHITE : INK);
-        view.setStateListAnimator(null);
-        view.setPadding(dp(3), 0, dp(3), 0);
+        view.setTextColor(filled ? look.onSolid : look.ink);
+        look.feedback(view);
+        view.setPadding(dp(3), dp(5), dp(3), dp(5));
+        view.setMinWidth(0);
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(filled ? 0x39ffffff : 0x18396654),
-                background(filled ? ACCENT : 0xffedf4f0, 16), null));
+                background(filled ? look.solid : look.soft, 16), null));
         view.setMinHeight(dp(48));
         view.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = target.getOrientation() == LinearLayout.HORIZONTAL
-                ? new LinearLayout.LayoutParams(0, dp(48), 1)
-                : new LinearLayout.LayoutParams(-1, dp(48));
+                ? new LinearLayout.LayoutParams(0, -2, 1)
+                : new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(5), target.getOrientation() == LinearLayout.HORIZONTAL ? dp(5) : 0, dp(5));
         target.addView(view, lp);
         return view;
     }
 
     EditText field(LinearLayout parent, String name, String value, int type, boolean multiline) {
-        label(parent, name, 15, INK);
+        TextView caption = label(parent, name, 14, look.muted);
+        if (look.font == 0) caption.setTypeface(LakeUi.MEDIUM);
+        caption.setPadding(dp(2), dp(10), 0, dp(6));
         EditText entry = new EditText(this);
-        entry.setTextColor(INK);
-        entry.setTextSize(16);
         entry.setInputType(type | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
         entry.setSingleLine(!multiline);
-        entry.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
-        entry.setPadding(dp(12), dp(10), dp(12), dp(10));
-        entry.setBackground(background(0xffffffff, 10));
-        entry.setMinHeight(dp(multiline ? 120 : 48));
+        entry.setMinHeight(dp(multiline ? 120 : 50));
+        LakeUi.input(this, entry);
+        entry.setId(View.generateViewId());
+        caption.setLabelFor(entry.getId());
         entry.setText(value);
         parent.addView(entry, new LinearLayout.LayoutParams(-1, -2));
         return entry;
@@ -720,14 +821,15 @@ public final class MainActivity extends Activity {
     TextView homeHeading(LinearLayout card, String name, String action, Runnable open) {
         LinearLayout bar = row(card);
         bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView heading = label(bar, name, 18, INK);
-        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView heading = label(bar, name, 18, look.ink);
+        look.text(heading, 18, true);
         heading.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        TextView link = label(bar, action, 14, ACCENT);
+        TextView link = label(bar, action, 14, look.accent);
         link.setMinHeight(dp(42));
         link.setGravity(android.view.Gravity.CENTER);
         link.setPadding(dp(8), 0, dp(3), 0);
         link.setFocusable(true);
+        look.feedback(link);
         link.setOnClickListener(view -> open.run());
         return heading;
     }
@@ -745,13 +847,8 @@ public final class MainActivity extends Activity {
         if (tools.showHome("agenda") && signedIn()) drawNextSchedule();
         if (signedIn()) drawList("今日日程", listed("schedule", today), "今天还没有安排。");
         if (tools.showHome("reading")) drawReading(today);
-        if (tools.showHome("inbox")) tools.inboxCard(page);
-        if (tools.showHome("weather")) {
-            LinearLayout weather = card(page);
-            title(weather, "本地天气");
-            label(weather, tools.weatherText(), 14, MUTED);
-            button(weather, "查看天气", tools::weather, false);
-        }
+        if (tools.showHome("inbox")) tools.inboxCard(page, this::showRecords);
+        if (tools.showHome("weather")) tools.homeWeather(page);
     }
 
     private void drawTodayTasks(LocalDate today) {
@@ -762,9 +859,9 @@ public final class MainActivity extends Activity {
         for (JSONObject task : tasks) if (task.optJSONObject("data").optInt("done") == 1) completed++;
         if (!tasks.isEmpty()) title.setText("今日待办  " + completed + "/" + tasks.size());
         if (!signedIn()) {
-            label(card, "登录后可添加待办，并在手机和电脑间同步。", 14, MUTED);
+            label(card, "登录后可添加待办，并在手机和电脑间同步。", 14, look.muted);
         } else if (tasks.isEmpty()) {
-            label(card, "今天还没有待办。", 14, MUTED);
+            label(card, "今天还没有待办。", 14, look.muted);
         }
         for (JSONObject row : tasks) {
             JSONObject data = row.optJSONObject("data");
@@ -773,7 +870,7 @@ public final class MainActivity extends Activity {
             line.setGravity(android.view.Gravity.CENTER_VERTICAL);
             android.widget.CheckBox check = new android.widget.CheckBox(this);
             check.setChecked(done);
-            check.setButtonTintList(ColorStateList.valueOf(ACCENT));
+            check.setButtonTintList(ColorStateList.valueOf(look.accent));
             String name = data.optString("title");
             check.setContentDescription((done ? "恢复待办 " : "标记完成 ") + name);
             check.setOnClickListener(view -> {
@@ -781,7 +878,7 @@ public final class MainActivity extends Activity {
                 setTaskDone(row, !done);
             });
             line.addView(check, new LinearLayout.LayoutParams(dp(46), dp(48)));
-            TextView task = label(line, name, 16, done ? MUTED : INK);
+            TextView task = label(line, name, 16, done ? look.muted : look.ink);
             task.setGravity(android.view.Gravity.CENTER_VERTICAL);
             task.setMinHeight(dp(48));
             if (done) task.setPaintFlags(task.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
@@ -795,16 +892,16 @@ public final class MainActivity extends Activity {
         JSONObject quote = tools.quote(today, quoteOffset);
         LinearLayout reading = card(page);
         title(reading, "今日一签");
-        TextView text = label(reading, quote.optString("text", "留一点时间，听见自己。"), 23, INK);
-        text.setTypeface(Typeface.create("serif", Typeface.NORMAL));
+        TextView text = label(reading, quote.optString("text", "留一点时间，听见自己。"), 23, look.ink);
+        if (look.font == 0) text.setTypeface(getResources().getFont(R.font.lake_song));
         text.setLineSpacing(dp(4), 1f);
-        label(reading, quote.optString("source"), 13, GOLD);
+        label(reading, quote.optString("source"), 13, look.gold);
         String explanation = quote.optString("explanation");
-        if (!explanation.isEmpty()) label(reading, explanation, 14, INK);
+        if (!explanation.isEmpty()) label(reading, explanation, 14, look.ink);
         LinearLayout actions = row(reading);
         button(actions, "换一签", () -> { quoteOffset++; showRecords(); }, false);
         String western = quote.optString("western");
-        if (!western.isEmpty()) button(actions, "哲思解读", () -> new AlertDialog.Builder(this)
+        if (!western.isEmpty()) button(actions, "哲思解读", () -> new LakeDialog.Builder(this)
                 .setTitle(quote.optString("concept", "哲思解读")).setMessage(western)
                 .setPositiveButton("关闭", null).show(), false);
     }
@@ -829,10 +926,10 @@ public final class MainActivity extends Activity {
         LocalDate target = closest.toLocalDate();
         LinearLayout card = card(page);
         title(card, "下一件事");
-        label(card, next.optString("title"), 18, INK);
+        label(card, next.optString("title"), 18, look.ink);
         String time = next.optString("start_time");
         label(card, target.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)) +
-                (time.isEmpty() ? " · 全天" : " · " + time), 13, MUTED);
+                (time.isEmpty() ? " · 全天" : " · " + time), 13, look.muted);
         button(card, "查看当天日历", () -> {
             section = 1;
             slideDirection = 1;
@@ -906,12 +1003,12 @@ public final class MainActivity extends Activity {
     private void drawList(LinearLayout parent, String heading, List<JSONObject> visible, String empty) {
         LinearLayout list = card(parent);
         title(list, heading);
-        if (visible.isEmpty()) label(list, empty, 14, MUTED);
+        if (visible.isEmpty()) label(list, empty, 14, look.muted);
         for (JSONObject row : visible) {
             JSONObject data = row.optJSONObject("data");
             LinearLayout item = column();
             item.setPadding(dp(11), dp(6), dp(11), dp(6));
-            item.setBackground(background(0x90ffffff, 15));
+            item.setBackground(background(Appearance.alpha(look.field, 210), 15));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.setMargins(0, dp(5), 0, dp(4));
             list.addView(item, lp);
@@ -919,17 +1016,17 @@ public final class MainActivity extends Activity {
             String name = data.optString(kind.equals("mood") ? "mood" : "title");
             if (name.isEmpty()) name = "未命名随笔";
             if (data.optInt("done") == 1) name = "✓ " + name;
-            label(item, name, 17, INK).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label(item, name, 17, look.ink).setTypeface(look.face(this, true), Typeface.BOLD);
             String detail = data.optString("local_date");
             String time = data.optString("start_time");
             if (!time.isEmpty()) detail += "  " + time;
             if (!data.optString("activity").isEmpty()) detail += "  " + data.optString("activity");
             if (!data.optString("weather").isEmpty()) detail += "  " + data.optString("weather");
             if (!data.isNull("temperature")) detail += "  " + data.optString("temperature") + "℃";
-            label(item, detail, 12, MUTED);
+            label(item, detail, 12, look.muted);
             CharSequence preview = kind.equals("note") ? noteText(data.optString("body_json")) : data.optString("note");
             if (preview.length() > 0) {
-                TextView brief = label(item, preview, 14, INK);
+                TextView brief = label(item, preview, 14, look.ink);
                 brief.setMaxLines(3);
                 brief.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
@@ -1028,7 +1125,12 @@ public final class MainActivity extends Activity {
     private void consume(JSONObject result) {
         JSONObject outcome = result.optJSONObject("course_result");
         if (outcome != null) courses.consume(outcome.optJSONObject("row"), outcome.optBoolean("applied"));
-        applyRows(result.optJSONArray("rows"));
+        JSONArray rows = result.optJSONArray("rows");
+        applyRows(rows);
+        boolean changed = !hasSynced || (rows != null && rows.length() > 0)
+                || DesktopData.state(this).getLong("snapshot-day", -1) != LocalDate.now().toEpochDay();
+        hasSynced = true;
+        if (changed) updateDesktop();
         cursor = result.optLong("after", cursor);
     }
 
@@ -1042,6 +1144,7 @@ public final class MainActivity extends Activity {
                     " · " + records.size() + " 条记录");
             if (!authenticating && section < 3 && (visible || result.optJSONArray("rows").length() > 0))
                 showRecords();
+            else if ("情绪周报".equals(lastScreen) && result.optJSONArray("rows").length() > 0) tools.report();
             else if (visible && section == 3) status.setText("已与云端同步");
         });
     }
@@ -1078,9 +1181,39 @@ public final class MainActivity extends Activity {
         form.setPadding(dp(18), 0, dp(18), dp(12));
         ScrollView scroller = new ScrollView(this);
         scroller.addView(form);
-        EditText date = field(form, "日期（YYYY-MM-DD）", existing.optString("local_date", (section == 1 ? day : LocalDate.now()).toString()), 1, false);
-        EditText title = field(form, kind.equals("mood") ? "心情" : "标题", existing.optString(
-                kind.equals("mood") ? "mood" : "title"), 1, false);
+        LocalDate initial = section == 1 ? day : LocalDate.now();
+        LinearLayout dates = row(form);
+        dates.setGravity(android.view.Gravity.BOTTOM);
+        LinearLayout dateField = column();
+        dates.addView(dateField, new LinearLayout.LayoutParams(0, -2, 1));
+        EditText date = field(dateField, "日期", existing.optString("local_date", initial.toString()),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, false);
+        date.setHint("YYYY-MM-DD");
+        android.widget.ImageButton pickDate = new android.widget.ImageButton(this);
+        pickDate.setImageResource(R.drawable.lake_calendar);
+        pickDate.setColorFilter(look.accent);
+        look.feedback(pickDate);
+        pickDate.setContentDescription("选择日期");
+        pickDate.setBackground(LakeUi.ripple(this, look.soft, 0, false));
+        pickDate.setOnClickListener(v -> {
+            LocalDate selected = initial;
+            try { selected = LocalDate.parse(value(date).trim()); }
+            catch (java.time.DateTimeException invalid) { /* Let the picker correct an incomplete date. */ }
+            new LakePickers.Date(this, (picker, y, m, d) -> date.setText(LocalDate.of(y, m + 1, d).toString()),
+                    selected.getYear(), selected.getMonthValue() - 1, selected.getDayOfMonth()).show();
+        });
+        LinearLayout.LayoutParams calendarSize = new LinearLayout.LayoutParams(dp(50), dp(50));
+        calendarSize.leftMargin = dp(8);
+        dates.addView(pickDate, calendarSize);
+        boolean mood = "mood".equals(kind);
+        LinearLayout titleRow = mood ? row(form) : form;
+        LinearLayout titleField = mood ? column() : form;
+        if (mood) {
+            titleRow.setGravity(android.view.Gravity.BOTTOM);
+            titleRow.addView(titleField, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        EditText title = field(titleField, mood ? "心情" : "标题",
+                existing.optString(mood ? "mood" : "title"), InputType.TYPE_CLASS_TEXT, false);
         EditText detail = null;
         EditText subfield = null;
         EditText moodWeather = null;
@@ -1098,11 +1231,15 @@ public final class MainActivity extends Activity {
                     existing.isNull("temperature") ? "" : existing.optString("temperature"),
                     InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED | InputType.TYPE_NUMBER_FLAG_DECIMAL, false);
             detail = field(form, "备注", existing.optString("note"), InputType.TYPE_CLASS_TEXT, true);
-            button(form, "选择心情", () -> {
+            Button chooser = button(titleRow, "选择心情", () -> {
                 String[] choices = tools.moods();
-                new AlertDialog.Builder(this).setTitle("今天感觉如何")
-                        .setItems(choices, (alert, index) -> title.setText(choices[index])).show();
+                new LakeDialog.Builder(this).setTitle("今天感觉如何").setSwatches(i -> tools.moodColor(choices[i]))
+                        .setSingleChoiceItems(choices, java.util.Arrays.asList(choices).indexOf(value(title)),
+                                (alert, index) -> title.setText(choices[index])).show();
             }, false);
+            LinearLayout.LayoutParams choiceSize = new LinearLayout.LayoutParams(dp(100), -2);
+            choiceSize.leftMargin = dp(8);
+            chooser.setLayoutParams(choiceSize);
         } else {
             detail = field(form, "正文", "", 1, true);
             detail.setText(noteText(existing.optString("body_json")), TextView.BufferType.EDITABLE);
@@ -1120,11 +1257,11 @@ public final class MainActivity extends Activity {
         final EditText finalWeather = moodWeather;
         final EditText finalTemperature = moodTemperature;
         final android.widget.CheckBox finalDone = done;
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+        LakeDialog.Builder builder = new LakeDialog.Builder(this)
                 .setTitle(row == null ? "新建" + LABELS[category] : "编辑记录")
                 .setView(scroller).setNegativeButton("取消", null).setPositiveButton("保存", null);
         if (row != null) builder.setNeutralButton("删除", null);
-        AlertDialog dialog = builder.create();
+        LakeDialog dialog = builder.create();
         activeEditor = dialog;
         editing = true;
         dialog.setOnDismissListener(v -> {
@@ -1132,7 +1269,7 @@ public final class MainActivity extends Activity {
             editing = false;
         });
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 String day = LocalDate.parse(value(date).trim()).toString();
                 String text = value(title).trim();
@@ -1165,8 +1302,8 @@ public final class MainActivity extends Activity {
                         Toast.LENGTH_LONG).show();
             }
         });
-        if (row != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
-                new AlertDialog.Builder(this).setTitle("删除这条记录？").setMessage("删除会同步到其他设备。")
+        if (row != null) dialog.getButton(LakeDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                new LakeDialog.Builder(this).setTitle("删除这条记录？").setMessage("删除会同步到其他设备。")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("删除", (d, w) -> save(identifier, revision, kind, null, dialog)).show());
     }
@@ -1174,20 +1311,21 @@ public final class MainActivity extends Activity {
     private void noteHighlight(EditText editor) {
         String[] names = {"暖黄", "浅绿", "浅粉", "浅蓝", "清除"};
         String[] colors = {"#F9E3AB", "#D4EBCE", "#F3D5DD", "#D6E7FB", ""};
-        new AlertDialog.Builder(this).setTitle("高亮颜色").setItems(names,
+        new LakeDialog.Builder(this).setTitle("高亮颜色")
+                .setSwatches(i -> colors[i].isEmpty() ? Color.TRANSPARENT : Color.parseColor(colors[i])).setItems(names,
                 (dialog, which) -> formatSelection(editor, "highlight", colors[which])).show();
     }
 
     private void noteSize(EditText editor) {
         String[] names = {"12", "15", "18", "22", "28"};
-        new AlertDialog.Builder(this).setTitle("字号").setItems(names,
+        new LakeDialog.Builder(this).setTitle("字号").setItems(names,
                 (dialog, which) -> formatSelection(editor, "size", Integer.parseInt(names[which]))).show();
     }
 
     private void noteFont(EditText editor) {
         String[] names = {"系统默认", "衬线", "等宽"};
         String[] values = {"", "serif", "monospace"};
-        new AlertDialog.Builder(this).setTitle("字体").setItems(names,
+        new LakeDialog.Builder(this).setTitle("字体").setItems(names,
                 (dialog, which) -> formatSelection(editor, "family", values[which])).show();
     }
 
@@ -1227,7 +1365,7 @@ public final class MainActivity extends Activity {
                     ((ScheduleSheet) activeEditor).error("日程无法保存");
                 }
             }
-        }, () -> new AlertDialog.Builder(this).setTitle("删除这条日程？")
+        }, () -> new LakeDialog.Builder(this).setTitle("删除这条日程？")
                 .setMessage("删除会同步到其他设备。").setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) ->
                         save(id, revision, "schedule", null, activeEditor, () -> tools.clearScheduleReminder(id)))
@@ -1259,7 +1397,7 @@ public final class MainActivity extends Activity {
                     Toast.makeText(this, "这条记录已更新，请重试", Toast.LENGTH_SHORT).show();
                     showRecords();
                 } else if (conflictRevision >= 0) {
-                    new AlertDialog.Builder(this).setTitle("这条记录已在另一台设备更新")
+                    new LakeDialog.Builder(this).setTitle("这条记录已在另一台设备更新")
                             .setMessage("你的编辑还在。可查看云端版本，或保留当前内容重新保存。")
                             .setNegativeButton("保留我的编辑", (d, w) -> revision[0] = conflictRevision)
                             .setPositiveButton("查看云端版本", (d, w) -> { dialog.dismiss(); showRecords(); })
@@ -1281,7 +1419,7 @@ public final class MainActivity extends Activity {
         RunStyle(JSONObject style) { this.style = style; }
     }
 
-    private static SpannableStringBuilder noteText(String source) {
+    private SpannableStringBuilder noteText(String source) {
         SpannableStringBuilder output = new SpannableStringBuilder();
         try {
             JSONArray runs = new JSONArray(source);
@@ -1300,8 +1438,12 @@ public final class MainActivity extends Activity {
                 String family = run.optString("family");
                 if (!family.isEmpty()) output.setSpan(new TypefaceSpan(family), start, end, flags);
                 String highlight = run.optString("highlight");
-                if (highlight.matches("#[0-9a-fA-F]{6}"))
-                    output.setSpan(new BackgroundColorSpan(Color.parseColor(highlight)), start, end, flags);
+                if (highlight.matches("#[0-9a-fA-F]{6}")) {
+                    int color = Color.parseColor(highlight);
+                    // Keep the stored highlight unchanged when reading on a dark surface.
+                    if (look.dark) color = Appearance.mix(look.page, color, 28);
+                    output.setSpan(new BackgroundColorSpan(color), start, end, flags);
+                }
             }
         } catch (Exception ignored) { }
         return output;

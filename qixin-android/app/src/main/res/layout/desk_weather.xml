@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+    android:orientation="vertical" android:gravity="center_vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="4"
+        android:gravity="center_vertical">
+        <ViewFlipper android:id="@+id/weather_motion" android:layout_width="36dp" android:layout_height="match_parent"
+            android:layout_marginEnd="4dp" android:autoStart="true" android:flipInterval="300"
+            android:importantForAccessibility="no" />
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView android:id="@+id/weather_temp" style="@style/DeskTitle" android:layout_width="match_parent" />
+            <TextView android:id="@+id/weather_detail" style="@style/DeskText" android:layout_width="match_parent" />
+        </LinearLayout>
+    </LinearLayout>
+    <ImageView android:id="@+id/weather_line" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="6" android:scaleType="fitXY" />
+</LinearLayout>

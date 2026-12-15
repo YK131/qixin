@@ -1,7 +1,5 @@
 package cn.qixin.sync;
 
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.widget.Button;
 import java.time.LocalDate;
 import android.content.Intent;
@@ -30,7 +28,7 @@ final class CourseImport {
     private final AiChat chat;
     private AiApi.Config selected;
     private FutureTask<Void> job;
-    private AlertDialog active;
+    private LakeDialog active;
 
     CourseImport(MainActivity app, CourseTable table, AiChat chat) {
         this.app = app;
@@ -41,12 +39,12 @@ final class CourseImport {
     void pick() {
         AiApi.Config config = chat.config();
         if (config == null) {
-            new AlertDialog.Builder(app).setTitle("先配置看图模型")
+            new LakeDialog.Builder(app).setTitle("先配置看图模型")
                     .setMessage("截图识别需要支持图片的 AI 模型。配置完成后，请再点「截图导入」。")
                     .setNegativeButton("取消", null).setPositiveButton("AI 设置", (d, w) -> chat.settings()).show();
             return;
         }
-        new AlertDialog.Builder(app).setTitle("识别课表截图")
+        new LakeDialog.Builder(app).setTitle("识别课表截图")
                 .setMessage("所选图片将发送到 " + config.destination() + "（" + config.model + "），可能产生 API 费用。"
                         + "请先裁掉姓名、学号等信息。支持 4 MB 内的 JPG、PNG、WebP。确认后才会保存课程。")
                 .setNegativeButton("取消", null).setPositiveButton("选择截图", (d, w) -> {
@@ -69,7 +67,7 @@ final class CourseImport {
         AiApi.Config config = selected;
         selected = null;
         if (config == null || config != chat.config()) { table.toast("请重新选择课表截图"); return; }
-        AlertDialog progress = new AlertDialog.Builder(app).setTitle("正在识别课表…")
+        LakeDialog progress = new LakeDialog.Builder(app).setTitle("正在识别课表…")
                 .setMessage("识别结束后可逐项核对时间和周次。").setNegativeButton("取消", (d, w) -> cancel()).show();
         active = progress;
         progress.setOnCancelListener(d -> cancel());
@@ -88,7 +86,7 @@ final class CourseImport {
                 app.runOnUiThread(() -> {
                     if (app.isDestroyed() || !progress.isShowing()) return;
                     progress.dismiss();
-                    new AlertDialog.Builder(app).setTitle("未能识别课表")
+                    new LakeDialog.Builder(app).setTitle("未能识别课表")
                             .setMessage("请检查网络、图片格式和大小，确认模型支持看图，并保留星期和时间栏后重试。")
                             .setPositiveButton("重试", (d, w) -> pick()).setNegativeButton("取消", null).show();
                 });
@@ -133,16 +131,16 @@ final class CourseImport {
         list.setPadding(app.dp(18), 0, app.dp(18), app.dp(8));
         ScrollView scroll = new ScrollView(app);
         scroll.addView(list);
-        app.label(list, "点「校对」可改时间、周次和提醒。未勾选的课程不会导入，重复项自动跳过。", 13, MainActivity.MUTED);
+        app.label(list, "点「校对」可改时间、周次和提醒。未勾选的课程不会导入，重复项自动跳过。", 13, app.look.muted);
         LocalDate initial = table.firstMonday();
         LocalDate[] baseline = {initial};
         LocalDate[] monday = {initial};
         Button week = app.button(list, "第一周周一  " + initial, () -> {}, false);
-        week.setOnClickListener(v -> new DatePickerDialog(app, (picker, year, month, day) -> {
+        week.setOnClickListener(v -> new LakePickers.Date(app, (picker, year, month, day) -> {
             monday[0] = Course.monday(LocalDate.of(year, month + 1, day));
             week.setText("第一周周一  " + monday[0]);
         }, monday[0].getYear(), monday[0].getMonthValue() - 1, monday[0].getDayOfMonth()).show());
-        app.label(list, "调整第一周会同时影响已有课程。", 12, MainActivity.MUTED);
+        app.label(list, "调整第一周会同时影响已有课程。", 12, app.look.muted);
         List<CheckBox> checks = new ArrayList<>();
         for (int i = 0; i < drafts.size(); i++) {
             int index = i;
@@ -165,10 +163,10 @@ final class CourseImport {
                 catch (JSONException impossible) { throw new IllegalStateException(impossible); }
             }), false);
         }
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("核对课程 · " + drafts.size() + " 项")
+        LakeDialog dialog = new LakeDialog.Builder(app).setTitle("核对课程 · " + drafts.size() + " 项")
                 .setView(scroll).setNegativeButton("取消", null).setPositiveButton("确认导入", null).show();
         active = dialog;
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+        dialog.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             List<Course> selected = new ArrayList<>();
             for (int i = 0; i < checks.size(); i++) {
                 if (!checks.get(i).isChecked()) continue;

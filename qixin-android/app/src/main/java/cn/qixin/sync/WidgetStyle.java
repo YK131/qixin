@@ -1,9 +1,11 @@
 package cn.qixin.sync;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
+import android.graphics.drawable.StateListDrawable;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.TypefaceSpan;
@@ -24,7 +26,12 @@ final class WidgetStyle {
     };
     private static final String[] FAMILIES = {"sans-serif", "serif", "monospace"};
     final int corner, font, face;
-    final boolean exams;
+    final boolean exams, dark;
+    static final int[] FOCUS = {R.drawable.course_focus, R.drawable.course_focus_pink,
+            R.drawable.course_focus_blue, R.drawable.course_focus_apricot, R.drawable.course_focus_grey};
+    private static final int[] BADGE = {R.drawable.course_badge, R.drawable.course_badge_pink,
+            R.drawable.course_badge_blue, R.drawable.course_badge_apricot, R.drawable.course_badge_grey};
+    final int tint, focus, badge, badgeInk;
     final SubjectColors colors;
     final int theme, opacity, ink, secondary, accent, background;
 
@@ -41,10 +48,17 @@ final class WidgetStyle {
         face = Math.max(0, Math.min(FAMILIES.length - 1, prefs.getInt("face", 0)));
         exams = prefs.getBoolean("exams", true);
         colors = new SubjectColors(context);
-        background = BACKGROUNDS[theme][corner];
-        ink = theme == 1 ? 0xfff3f8ff : theme == 2 ? 0xff4a291c : 0xff18352d;
-        secondary = theme == 1 ? 0xffc4d8ed : theme == 2 ? 0xff7d5035 : 0xff48695f;
-        accent = theme == 1 ? 0xffabe5ff : theme == 2 ? 0xff91411c : 0xff21654e;
+        Appearance shared = new Appearance(context);
+        int palette = shared.followWidget ? shared.theme : 0;
+        focus = FOCUS[palette];
+        badge = BADGE[palette];
+        badgeInk = Appearance.TONES[palette];
+        dark = shared.followWidget ? shared.dark : theme == 1;
+        background = BACKGROUNDS[shared.followWidget ? (dark ? 1 : 0) : theme][corner];
+        tint = shared.followWidget ? Appearance.alpha(Appearance.mix(shared.panel, shared.accent, 7), 224) : 0;
+        ink = shared.followWidget ? shared.ink : theme == 1 ? 0xfff3f8ff : theme == 2 ? 0xff4a291c : 0xff18352d;
+        secondary = shared.followWidget ? shared.muted : theme == 1 ? 0xffc4d8ed : theme == 2 ? 0xff7d5035 : 0xff48695f;
+        accent = shared.followWidget ? shared.accent : theme == 1 ? 0xffabe5ff : theme == 2 ? 0xff91411c : 0xff21654e;
     }
 
     CharSequence styled(String text) {
@@ -57,16 +71,35 @@ final class WidgetStyle {
     float scale() { return scale(font); }
     private static float scale(int index) { return index == 0 ? 0.9f : index == 2 ? 1.15f : 1f; }
 
-    private static RadioGroup choices(MainActivity app, LinearLayout body, String title, String[] labels, int initial) {
-        app.label(body, title, 14, MainActivity.INK);
+    static RadioGroup choices(MainActivity app, LinearLayout body, String title, String[] labels, int initial) {
+        app.label(body, title, 14, app.look.muted).setTypeface(LakeUi.MEDIUM);
         RadioGroup group = new RadioGroup(app);
-        group.setOrientation(LinearLayout.HORIZONTAL);
-        body.addView(group);
+        boolean stacked = app.getResources().getConfiguration().screenWidthDp
+                / app.getResources().getConfiguration().fontScale < 280;
+        group.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        group.setBackground(app.background(app.look.soft, 16));
+        group.setPadding(app.dp(3), app.dp(3), app.dp(3), app.dp(3));
+        LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(-1, -2);
+        bounds.bottomMargin = app.dp(6);
+        body.addView(group, bounds);
         for (int i = 0; i < labels.length; i++) {
             RadioButton button = new RadioButton(app);
             button.setText(labels[i]);
             button.setId(android.view.View.generateViewId());
-            group.addView(button, new RadioGroup.LayoutParams(0, -2, 1));
+            button.setButtonDrawable(null);
+            button.setGravity(Gravity.CENTER);
+            button.setMinHeight(app.dp(46));
+            button.setTextSize(14);
+            button.setTypeface(LakeUi.MEDIUM);
+            button.setPadding(app.dp(2), app.dp(6), app.dp(2), app.dp(6));
+            int[] checked = {android.R.attr.state_checked};
+            StateListDrawable background = new StateListDrawable();
+            background.addState(checked, LakeUi.tile(app, app.look.field, app.look.stroke, 13));
+            background.addState(new int[]{android.R.attr.state_pressed}, app.background(app.look.stroke, 13));
+            button.setBackground(background);
+            button.setTextColor(new ColorStateList(new int[][]{checked, {}},
+                    new int[]{app.look.accent, app.look.muted}));
+            group.addView(button, stacked ? new RadioGroup.LayoutParams(-1, -2) : new RadioGroup.LayoutParams(0, -2, 1));
             if (initial == i) button.setChecked(true);
         }
         return group;
@@ -82,17 +115,11 @@ final class WidgetStyle {
         body.setPadding(app.dp(20), 0, app.dp(20), app.dp(12));
         ScrollView scroll = new ScrollView(app);
         scroll.addView(body);
-        app.label(body, "外观应用于本机全部课表组件。拉宽后点「周」看整周，点「考」看最近考试。", 13, MainActivity.MUTED);
-        RadioGroup themes = new RadioGroup(app);
-        body.addView(themes);
-        for (int i = 0; i < NAMES.length; i++) {
-            RadioButton choice = new RadioButton(app);
-            choice.setText(NAMES[i]);
-            choice.setId(android.view.View.generateViewId());
-            choice.setMinHeight(app.dp(44));
-            themes.addView(choice);
-            if (i == current.theme) choice.setChecked(true);
-        }
+        TextView sample = app.label(body, "高等数学\n08:00 – 09:35  ·  教学楼 201", 16, current.ink);
+        sample.setPadding(app.dp(18), app.dp(14), app.dp(18), app.dp(14));
+        app.label(body, app.look.followWidget ? "已跟随应用配色。关闭跟随后，将使用下方独立主题。" :
+                "外观应用于本机全部课表组件。", 13, app.look.muted);
+        RadioGroup themes = choices(app, body, "主题", NAMES, current.theme);
         RadioGroup corners = choices(app, body, "圆角", new String[]{"直角", "小圆角", "大圆角"}, current.corner);
         RadioGroup fonts = choices(app, body, "字号", new String[]{"小", "标准", "大"}, current.font);
         RadioGroup faces = choices(app, body, "字体", new String[]{"系统", "衬线", "等宽"}, current.face);
@@ -100,13 +127,11 @@ final class WidgetStyle {
         exams.setText("桌面显示考试名称和倒计时");
         exams.setChecked(current.exams);
         body.addView(exams);
-        TextView value = app.label(body, "", 15, MainActivity.INK);
+        TextView value = app.label(body, "", 15, app.look.ink);
         SeekBar opacity = new SeekBar(app);
         body.addView(opacity, new LinearLayout.LayoutParams(-1, app.dp(48)));
         opacity.setMax(100);
         opacity.setProgress(current.opacity);
-        TextView sample = app.label(body, "高等数学\n08:00 – 09:35  ·  教学楼 201", 16, current.ink);
-        sample.setPadding(app.dp(18), app.dp(16), app.dp(18), app.dp(16));
         Runnable preview = () -> {
             int index = selected(themes);
             if (index < 0) return;
@@ -127,7 +152,7 @@ final class WidgetStyle {
             public void onStopTrackingTouch(SeekBar bar) {}
         });
         preview.run();
-        new AlertDialog.Builder(app).setTitle("小组件外观").setView(scroll)
+        new LakeDialog.Builder(app).setTitle("小组件外观").setView(scroll)
                 .setNegativeButton("取消", null).setNeutralButton("恢复默认", (d, w) -> {
                     prefs(app).edit().clear().apply();
                     CourseWidget.refresh(app);

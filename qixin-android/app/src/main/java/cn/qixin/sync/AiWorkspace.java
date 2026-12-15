@@ -1,6 +1,5 @@
 package cn.qixin.sync;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -79,11 +78,11 @@ final class AiWorkspace {
         app.button(controls, "‹ AI 对话", chat::show, false);
         app.button(controls, "API 设置", chat::settings, false).setEnabled(!busy);
         app.button(controls, "导入文件", this::importFile, true).setEnabled(!busy);
-        if (!status.isEmpty()) app.label(app.page(), status, 14, MainActivity.MUTED);
+        if (!status.isEmpty()) app.label(app.page(), status, 14, app.look.muted);
         if (result != null) {
             LinearLayout output = app.card(app.page());
             app.title(output, "处理结果");
-            app.label(output, preview(result), 15, MainActivity.INK).setTextIsSelectable(true);
+            app.label(output, preview(result), 15, app.look.ink).setTextIsSelectable(true);
             LinearLayout actions = app.row(output);
             app.button(actions, "编辑并保存", this::saveResult, true).setEnabled(!busy);
             app.button(actions, "关闭结果", () -> { result = null; draw(); }, false).setEnabled(!busy);
@@ -93,13 +92,13 @@ final class AiWorkspace {
             }
         }
         if (files.isEmpty() && !busy && !listing) {
-            app.label(app.card(app.page()), "导入 PDF、图片、Word 或文本，选中文件后可交给已配置的 AI 处理。", 15, MainActivity.MUTED);
+            app.label(app.card(app.page()), "导入 PDF、图片、Word 或文本，选中文件后可交给已配置的 AI 处理。", 15, app.look.muted);
         }
         for (WorkspaceStore.Entry entry : files) {
             LinearLayout card = app.card(app.page());
             app.title(card, entry.name);
             app.label(card, (entry.generated ? "AI 生成" : "已导入") + " · " +
-                    String.format(Locale.ROOT, "%.1f KiB", entry.size / 1024f), 13, MainActivity.MUTED);
+                    String.format(Locale.ROOT, "%.1f KiB", entry.size / 1024f), 13, app.look.muted);
             LinearLayout actions = app.row(card);
             app.button(actions, "AI 处理", () -> process(entry), true).setEnabled(!busy);
             app.button(actions, "预览", () -> openFile(entry), false).setEnabled(!busy);
@@ -187,12 +186,12 @@ final class AiWorkspace {
         }, text -> {
             if (!app.isWorkspaceScreen()) return;
             if (text == null) {
-                new AlertDialog.Builder(app).setTitle(entry.name).setMessage("可以导出后查看原文件，或交给 AI 阅读。")
+                new LakeDialog.Builder(app).setTitle(entry.name).setMessage("可以导出后查看原文件，或交给 AI 阅读。")
                         .setNeutralButton("AI 处理", (dialog, which) -> process(entry))
                         .setPositiveButton("关闭", null).show();
                 return;
             }
-            new AlertDialog.Builder(app).setTitle(entry.name).setMessage(preview(text))
+            new LakeDialog.Builder(app).setTitle(entry.name).setMessage(preview(text))
                     .setPositiveButton("关闭", null).show();
         });
     }
@@ -212,11 +211,11 @@ final class AiWorkspace {
             String instruction = instructions[i];
             app.button(shortcuts, names[i], () -> prompt.setText(instruction), false);
         }
-        app.label(form, "将把所选文件发送到 " + config.destination() + "。", 13, MainActivity.MUTED);
-        AlertDialog confirm = new AlertDialog.Builder(app).setTitle("处理 " + entry.name).setView(form)
+        app.label(form, "将把所选文件发送到 " + config.destination() + "。", 13, app.look.muted);
+        LakeDialog confirm = new LakeDialog.Builder(app).setTitle("处理 " + entry.name).setView(form)
                 .setNegativeButton("取消", null).setPositiveButton("开始处理", null).create();
         confirm.show();
-        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+        confirm.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             String instruction = MainActivity.value(prompt).trim();
             if (instruction.isEmpty()) { prompt.setError("请填写处理要求"); return; }
             confirm.dismiss();
@@ -243,10 +242,10 @@ final class AiWorkspace {
         content.setMaxLines(12);
         ScrollView scroll = new ScrollView(app);
         scroll.addView(form);
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("保存为新文件").setView(scroll)
+        LakeDialog dialog = new LakeDialog.Builder(app).setTitle("保存为新文件").setView(scroll)
                 .setNegativeButton("取消", null).setPositiveButton("保存到工作区", null).create();
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+        dialog.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             String filename = MainActivity.value(name).trim().replaceAll("[\\\\/\\p{Cntrl}]", "_");
             String text = MainActivity.value(content);
             if (!filename.toLowerCase(Locale.ROOT).matches(".+\\.(md|txt|csv|json)")) {
@@ -272,7 +271,7 @@ final class AiWorkspace {
     }
 
     private void remove(WorkspaceStore.Entry entry) {
-        new AlertDialog.Builder(app).setTitle("从工作区移除 " + entry.name + "？")
+        new LakeDialog.Builder(app).setTitle("从工作区移除文件？").setMessage(entry.name)
                 .setNegativeButton("取消", null).setPositiveButton("移除", (dialog, which) ->
                         execute("正在移除…", () -> {
                             store.delete(entry);

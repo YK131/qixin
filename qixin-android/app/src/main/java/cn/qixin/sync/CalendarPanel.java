@@ -75,7 +75,7 @@ final class CalendarPanel {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         grid = app.column();
         container.addView(grid, new LinearLayout.LayoutParams(-1, -2));
-        handle = center("━━━━", 16, 0xff71867a);
+        handle = center("━━━━", 16, app.look.muted);
         handle.setContentDescription("拖动展开月历或收起为周历");
         container.addView(handle, new LinearLayout.LayoutParams(-1, app.dp(36)));
         handle.setOnClickListener(view -> changeMode(mode == Mode.MONTH ? Mode.WEEK : Mode.MONTH));
@@ -92,9 +92,11 @@ final class CalendarPanel {
         modes.removeAllViews();
         heading.removeAllViews();
         TextView caption = center(mode == Mode.YEAR ? day.getYear() + " 年" :
-                day.getMonthValue() + " 月", 29, MainActivity.INK);
+                day.getMonthValue() + " 月", 29, app.look.ink);
         caption.setGravity(Gravity.CENTER_VERTICAL);
-        caption.setTypeface(Typeface.DEFAULT_BOLD);
+        caption.setTypeface(app.look.face(app, true), Typeface.BOLD);
+        caption.setSingleLine(true);
+        caption.setAutoSizeTextTypeUniformWithConfiguration(13, 29, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         caption.setPadding(app.dp(7), 0, 0, 0);
         heading.addView(caption, new LinearLayout.LayoutParams(0, app.dp(49), 1));
         headerButton("‹", "上一页", () -> shift(-1));
@@ -108,7 +110,7 @@ final class CalendarPanel {
         for (Mode candidate : Mode.values()) {
             app.button(modes, labels[candidate.ordinal()], () -> changeMode(candidate), mode == candidate);
         }
-        if (animate && previousHeight > 0 && ValueAnimator.areAnimatorsEnabled()) {
+        if (animate && previousHeight > 0 && app.look.animate()) {
             grid.measure(View.MeasureSpec.makeMeasureSpec(grid.getWidth(), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             int end = grid.getMeasuredHeight();
@@ -149,7 +151,7 @@ final class CalendarPanel {
     private void drawDates() {
         LinearLayout weekdays = app.row(grid);
         for (int i = 0; i < 7; i++) {
-            weekdays.addView(center(WEEKDAYS[i], 12, i >= 5 ? MainActivity.ACCENT : MainActivity.MUTED),
+            weekdays.addView(center(WEEKDAYS[i], 12, i >= 5 ? app.look.accent : app.look.muted),
                     new LinearLayout.LayoutParams(0, app.dp(33), 1));
         }
         YearMonth month = YearMonth.from(day);
@@ -172,15 +174,15 @@ final class CalendarPanel {
     private void addDate(LinearLayout cell, LocalDate date, boolean inMonth) {
         boolean selected = day.equals(date);
         boolean weekend = date.getDayOfWeek().getValue() >= DayOfWeek.SATURDAY.getValue();
-        int ink = selected ? Color.WHITE : !inMonth ? 0xff819288 : weekend ? MainActivity.ACCENT : MainActivity.INK;
+        int ink = selected ? app.look.onSolid : !inMonth ? app.look.muted : weekend ? app.look.accent : app.look.ink;
         LinearLayout badge = app.column();
         badge.setGravity(Gravity.CENTER);
-        if (selected || date.equals(today)) badge.setBackground(app.background(selected ? MainActivity.ACCENT : 0xffdeeee4, 12));
+        if (selected || date.equals(today)) badge.setBackground(app.background(selected ? app.look.solid : app.look.soft, 12));
         cell.addView(badge, new LinearLayout.LayoutParams(-1, app.dp(44)));
         TextView number = center(Integer.toString(date.getDayOfMonth()), 17, ink);
-        number.setTypeface(Typeface.DEFAULT_BOLD);
+        number.setTypeface(app.look.face(app, false), Typeface.BOLD);
         badge.addView(number);
-        badge.addView(center(lunarLabel(date), 10, selected ? 0xffe4f0e9 : inMonth ? MainActivity.MUTED : 0xff839589));
+        badge.addView(center(lunarLabel(date), 10, selected ? app.look.onSolid : app.look.muted));
         List<JSONObject> entries = schedules.get(date.toString());
         String mood = moods.get(date.toString());
         int count = entries == null ? 0 : entries.size();
@@ -202,7 +204,7 @@ final class CalendarPanel {
     }
 
     private void chip(LinearLayout cell, String title, int color) {
-        TextView text = center(title, 10, MainActivity.INK);
+        TextView text = center(title, 10, 0xff193c34);
         text.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         text.setSingleLine(true);
         text.setEllipsize(TextUtils.TruncateAt.END);
@@ -218,6 +220,7 @@ final class CalendarPanel {
         text.setText(title);
         text.setGravity(Gravity.CENTER);
         text.setTextSize(size);
+        text.setTypeface(app.look.face(app, false));
         text.setTextColor(color);
         text.setIncludeFontPadding(false);
         return text;

@@ -71,6 +71,8 @@ public final class CourseAlarm extends BroadcastReceiver {
         if (!FIRE.equals(intent.getAction())) {
             schedule(context);
             CourseWidget.refresh(context);
+            FocusTimer.restore(context);
+            DesktopWidget.refresh(context);
             return;
         }
         SharedPreferences prefs = CourseStore.active(context);

@@ -1,8 +1,6 @@
 package cn.qixin.sync;
 
 import android.animation.ValueAnimator;
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -101,7 +99,7 @@ final class FriendsPage {
         app.friendsScreen(page == Page.CONTACTS ? "" : peer);
         if (!app.signedIn()) {
             LinearLayout card = app.card(app.page());
-            app.label(card, "用栖心账号添加好友、发送消息和分享日程。", 16, MainActivity.INK);
+            app.label(card, "用栖心账号添加好友、发送消息和分享日程。", 16, app.look.ink);
             app.button(card, "连接云服务器并登录", app::login, true);
             return;
         }
@@ -115,7 +113,7 @@ final class FriendsPage {
             Page target = page == Page.CHAT ? Page.SCHEDULE : Page.CHAT;
             app.button(actions, target == Page.SCHEDULE ? "时间表" : "私聊", () -> switchPage(target, peer), true);
         }
-        if (!notice.isEmpty()) app.label(app.page(), notice, 14, MainActivity.MUTED);
+        if (!notice.isEmpty()) app.label(app.page(), notice, 14, app.look.muted);
         switch (page) {
             case CONTACTS: drawContacts(); break;
             case CHAT: drawChat(); break;
@@ -143,7 +141,7 @@ final class FriendsPage {
     private void drawContacts() {
         JSONArray people = data.optJSONArray("contacts");
         if (people == null || people.length() == 0) {
-            app.label(app.card(app.page()), "按栖心用户名添加好友。对方接受后，即可私聊或共享日程。", 15, MainActivity.MUTED);
+            app.label(app.card(app.page()), "按栖心用户名添加好友。对方接受后，即可私聊或共享日程。", 15, app.look.muted);
             return;
         }
         for (int i = 0; i < people.length(); i++) {
@@ -164,14 +162,14 @@ final class FriendsPage {
                     app.button(actions, "拒绝", () -> mutate("remove", person, "已拒绝邀请"), false);
                     break;
                 default:
-                    app.label(card, "等待对方接受", 13, MainActivity.MUTED);
+                    app.label(card, "等待对方接受", 13, app.look.muted);
                     app.button(card, "取消邀请", () -> mutate("remove", person, "已取消邀请"), false);
             }
         }
     }
 
     private void confirmRemove(String person) {
-        new AlertDialog.Builder(app).setTitle("移除 " + person + "？")
+        new LakeDialog.Builder(app).setTitle("移除 " + person + "？")
                 .setMessage("双方的私聊记录和时间表分享将一起删除。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("移除", (dialog, which) -> mutate("remove", person, "已移除好友")).show();
@@ -182,10 +180,10 @@ final class FriendsPage {
         name.setSingleLine();
         name.setHint("栖心用户名");
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(32)});
-        AlertDialog dialog = new AlertDialog.Builder(app).setTitle("添加好友").setView(name)
+        LakeDialog dialog = new LakeDialog.Builder(app).setTitle("添加好友").setView(name)
                 .setNegativeButton("取消", null).setPositiveButton("发送邀请", null).create();
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+        dialog.getButton(LakeDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String user = MainActivity.value(name).trim();
             if (!user.matches("[A-Za-z0-9][A-Za-z0-9_.-]{2,31}")) {
                 name.setError("请输入正确的栖心用户名");
@@ -213,8 +211,8 @@ final class FriendsPage {
             boolean mine = message.optBoolean("mine");
             String time = Instant.ofEpochSecond(message.optLong("sent")).atZone(ZoneId.systemDefault())
                     .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"));
-            app.label(card, (mine ? "你" : peer) + " · " + time, 13, MainActivity.MUTED);
-            app.label(card, message.optString("body"), 16, MainActivity.INK).setTextIsSelectable(true);
+            app.label(card, (mine ? "你" : peer) + " · " + time, 13, app.look.muted);
+            app.label(card, message.optString("body"), 16, app.look.ink).setTextIsSelectable(true);
         }
         LinearLayout compose = app.card(app.page());
         EditText input = app.field(compose, "消息", draft, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, true);
@@ -250,7 +248,7 @@ final class FriendsPage {
         JSONObject sent = data.optJSONObject("outgoing");
         LinearLayout own = app.card(app.page());
         app.title(own, "我分享的时间表");
-        app.label(own, sent == null ? "还没有向这位好友分享日程。" : range(sent), 14, MainActivity.MUTED);
+        app.label(own, sent == null ? "还没有向这位好友分享日程。" : range(sent), 14, app.look.muted);
         LinearLayout controls = app.row(own);
         app.button(controls, sent == null ? "选择日期并分享" : "调整分享日期", this::share, true).setEnabled(!busy);
         if (sent != null) app.button(controls, "停止分享", () -> mutate("unshare", peer, "已停止分享"), false).setEnabled(!busy);
@@ -259,13 +257,13 @@ final class FriendsPage {
         app.title(received, peer + " 的时间表");
         JSONObject share = data.optJSONObject("incoming");
         if (share == null) {
-            app.label(received, "对方还没有向你分享日程。", 14, MainActivity.MUTED);
+            app.label(received, "对方还没有向你分享日程。", 14, app.look.muted);
             app.button(received, "刷新时间表", () -> refresh(true), false);
             return;
         }
         JSONArray events = share.optJSONArray("events");
         int count = events == null ? 0 : events.length();
-        app.label(received, range(share) + " · " + count + " 项日程", 14, MainActivity.MUTED);
+        app.label(received, range(share) + " · " + count + " 项日程", 14, app.look.muted);
         Button handle = app.button(received, expanded ? "收起详细时间表  ↑" : "下拉展开详细时间表  ↓", () -> {}, true);
         LinearLayout content = app.column();
         received.addView(content);
@@ -279,10 +277,10 @@ final class FriendsPage {
                 lastDate = date;
             }
             String start = event.optString("start_time");
-            app.label(content, (start.isEmpty() ? "全天" : start) + "  ·  " + event.optString("title"), 15, MainActivity.INK);
+            app.label(content, (start.isEmpty() ? "全天" : start) + "  ·  " + event.optString("title"), 15, app.look.ink);
         }
-        if (count == 0) app.label(content, "这个范围内没有日程。", 14, MainActivity.MUTED);
-        if (share.optBoolean("more")) app.label(content, "当前显示前 120 项日程。", 13, MainActivity.MUTED);
+        if (count == 0) app.label(content, "这个范围内没有日程。", 14, app.look.muted);
+        if (share.optBoolean("more")) app.label(content, "当前显示前 120 项日程。", 13, app.look.muted);
         content.setVisibility(expanded ? View.VISIBLE : View.GONE);
         installDisclosure(handle, content);
         app.button(received, "刷新时间表", () -> refresh(true), false);
@@ -299,7 +297,7 @@ final class FriendsPage {
             expanded = !expanded;
             handle.setText(expanded ? "收起详细时间表  ↑" : "下拉展开详细时间表  ↓");
             if (running[0] != null) running[0].cancel();
-            if (!ValueAnimator.areAnimatorsEnabled()) {
+            if (!app.look.animate()) {
                 content.setVisibility(expanded ? View.VISIBLE : View.GONE);
                 return;
             }
@@ -358,7 +356,7 @@ final class FriendsPage {
                 draw();
                 return;
             }
-            new AlertDialog.Builder(app).setTitle("与 " + peer + " 共享时间表？")
+            new LakeDialog.Builder(app).setTitle("与 " + peer + " 共享时间表？")
                     .setMessage(start + " 至 " + end + " 的日程标题、日期和时间会对这位好友可见。")
                     .setNegativeButton("取消", null).setPositiveButton("共享", (dialog, which) ->
                             ask(request("share", peer, "starts", start.toString(), "ends", end.toString()),
@@ -367,7 +365,7 @@ final class FriendsPage {
     }
 
     private void datePicker(LocalDate initial, String title, Consumer<LocalDate> select) {
-        DatePickerDialog dialog = new DatePickerDialog(app, (view, y, m, d) -> select.accept(LocalDate.of(y, m+1, d)),
+        LakePickers.Date dialog = new LakePickers.Date(app, (view, y, m, d) -> select.accept(LocalDate.of(y, m+1, d)),
                 initial.getYear(), initial.getMonthValue()-1, initial.getDayOfMonth());
         dialog.setTitle(title);
         dialog.show();

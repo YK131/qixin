@@ -35,6 +35,8 @@ final class CourseStore {
         return context.getSharedPreferences(activeScope(context), Context.MODE_PRIVATE);
     }
 
+    static boolean isLocal(Context context) { return LOCAL.equals(activeScope(context)); }
+
     static String activeScope(Context context) {
         return context.getSharedPreferences(DEVICE, Context.MODE_PRIVATE).getString("active", LOCAL);
     }

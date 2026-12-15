@@ -1,6 +1,5 @@
 package cn.qixin.sync;
 
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -50,14 +49,16 @@ final class CourseShare {
         rooms.setText("包含教室");
         body.addView(week);
         body.addView(rooms);
-        app.label(body, "仅分享下方文字，不包含账号、提醒、作业和考试。", 13, MainActivity.MUTED);
-        TextView preview = app.label(body, "", 15, MainActivity.INK);
+        app.label(body, "仅分享下方文字，不包含账号、提醒、作业和考试。", 13, app.look.muted);
+        TextView preview = app.label(body, "", 15, app.look.ink);
         preview.setTextIsSelectable(true);
+        preview.setBackground(LakeUi.tile(app, app.look.field, app.look.stroke, 16));
+        preview.setPadding(app.dp(16), app.dp(14), app.dp(16), app.dp(14));
         Runnable update = () -> preview.setText(text(series, anchor, selected, week.isChecked(), rooms.isChecked()));
         week.setOnCheckedChangeListener((v, checked) -> update.run());
         rooms.setOnCheckedChangeListener((v, checked) -> update.run());
         update.run();
-        new AlertDialog.Builder(app).setTitle("分享课表").setView(scroll).setNegativeButton("取消", null)
+        new LakeDialog.Builder(app).setTitle("分享课表").setView(scroll).setNegativeButton("取消", null)
                 .setNeutralButton("复制", (d, w) -> {
                     app.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("栖心课表", preview.getText()));
                     Toast.makeText(app, "已复制课表", Toast.LENGTH_SHORT).show();

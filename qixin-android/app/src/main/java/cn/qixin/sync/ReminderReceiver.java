@@ -14,8 +14,10 @@ public final class ReminderReceiver extends BroadcastReceiver {
         String title = intent.getStringExtra("title");
         if (title == null || title.isEmpty()) return;
         if ("qixin://reminder/focus".equals(intent.getDataString())) {
-            long due = context.getSharedPreferences("qixin-tools", Context.MODE_PRIVATE).getLong("focus-deadline", 0);
+            long due = DesktopData.tools(context).getLong("focus-deadline", 0);
             if (due <= 0 || due > System.currentTimeMillis() || due != intent.getLongExtra("deadline", due)) return;
+            DesktopWidget.refresh(context, DesktopWidget.Kind.FOCUS);
+            if (!CourseAlarm.notifications(context)) return;
         }
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel("qixin_reminders", "栖心提醒",

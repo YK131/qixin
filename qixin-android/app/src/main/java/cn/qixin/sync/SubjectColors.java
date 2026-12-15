@@ -1,6 +1,5 @@
 package cn.qixin.sync;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.widget.LinearLayout;
@@ -69,10 +68,10 @@ final class SubjectColors {
         list.setPadding(app.dp(20), 0, app.dp(20), app.dp(12));
         ScrollView scroll = new ScrollView(app);
         scroll.addView(list);
-        app.label(list, "点课程选颜色。同名课程和临时调课共用颜色，仅保存在本机当前账号。", 13, MainActivity.MUTED);
+        app.label(list, "点课程选颜色。同名课程和临时调课共用颜色，仅保存在本机当前账号。", 13, app.look.muted);
         java.util.Set<String> titles = new java.util.LinkedHashSet<>();
         for (Course c : courses) titles.add(c.title);
-        if (titles.isEmpty()) app.label(list, "添加课程后会自动分配颜色。", 15, MainActivity.INK);
+        if (titles.isEmpty()) app.label(list, "添加课程后会自动分配颜色。", 15, app.look.ink);
         assign(courses);
         Map<String, TextView> rows = new HashMap<>();
         Runnable repaint = () -> {
@@ -88,7 +87,7 @@ final class SubjectColors {
                 choices.setPadding(app.dp(20), 0, app.dp(20), app.dp(8));
                 ScrollView options = new ScrollView(app);
                 options.addView(choices);
-                AlertDialog dialog = new AlertDialog.Builder(app).setTitle(title).setView(options)
+                LakeDialog dialog = new LakeDialog.Builder(app).setTitle(title).setView(options)
                         .setNegativeButton("取消", null).setNeutralButton("自动配色", (d, w) -> {
                             prefs.edit().remove(title).apply();
                             repaint.run();
@@ -104,7 +103,7 @@ final class SubjectColors {
                 dialog.show();
             });
         }
-        new AlertDialog.Builder(app).setTitle("课程配色").setView(scroll).setNegativeButton("完成", null).show();
+        new LakeDialog.Builder(app).setTitle("课程配色").setView(scroll).setNegativeButton("完成", null).show();
     }
 
     private static TextView swatch(MainActivity app, LinearLayout list, String label, int color) {

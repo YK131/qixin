@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+    android:gravity="center_vertical" android:baselineAligned="false">
+    <TextView android:id="@+id/desk_c1" style="@style/DeskCell" />
+    <TextView android:id="@+id/desk_c2" style="@style/DeskCell" />
+    <TextView android:id="@+id/desk_c3" style="@style/DeskCell" />
+    <TextView android:id="@+id/desk_c4" style="@style/DeskCell" />
+    <TextView android:id="@+id/desk_c5" style="@style/DeskCell" />
+    <TextView android:id="@+id/desk_c6" style="@style/DeskCell" />
+    <TextView android:id="@+id/desk_c7" style="@style/DeskCell" />
+</LinearLayout>
