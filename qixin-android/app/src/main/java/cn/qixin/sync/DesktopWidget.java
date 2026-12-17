@@ -32,6 +32,7 @@ public abstract class DesktopWidget extends AppWidgetProvider {
     public static final class Exams extends DesktopWidget {}
     public static final class Focus extends DesktopWidget {}
     public static final class Reading extends DesktopWidget {}
+    public static final class Glow extends DesktopWidget {}
     public static final class Weather extends DesktopWidget {}
     public static final class News extends DesktopWidget {}
     public static final class Mood extends DesktopWidget {}
@@ -47,6 +48,7 @@ public abstract class DesktopWidget extends AppWidgetProvider {
         EXAMS(Exams.class, "考试倒计时", R.drawable.nav_calendar, R.string.desk_exams_desc),
         FOCUS(Focus.class, "专注计时", R.drawable.desk_timer, R.string.desk_focus_desc),
         READING(Reading.class, "今日一签", R.drawable.nav_notes, R.string.desk_reading_desc),
+        GLOW(Glow.class,"火烧云",R.drawable.desk_sun,R.string.desk_glow_desc),
         WEATHER(Weather.class, "本地天气", R.drawable.desk_sun, R.string.desk_weather_desc),
         NEWS(News.class, "学院公告", R.drawable.desk_news, R.string.desk_news_desc),
         MOOD(Mood.class, "心情足迹", R.drawable.desk_heart, R.string.desk_mood_desc),
@@ -69,7 +71,7 @@ public abstract class DesktopWidget extends AppWidgetProvider {
 
     private static final Kind[] RECORDS = {Kind.TODAY, Kind.MONTH, Kind.TASKS, Kind.AGENDA, Kind.MOOD};
 
-    private static final EnumSet<Kind> DATED = EnumSet.of(Kind.TODAY, Kind.MONTH, Kind.AGENDA,
+    private static final EnumSet<Kind> DATED = EnumSet.of(Kind.GLOW,Kind.TODAY, Kind.MONTH, Kind.AGENDA,
             Kind.TASKS, Kind.MOOD, Kind.HOMEWORK, Kind.EXAMS, Kind.READING);
     private static WeakReference<MainActivity> pinSource = new WeakReference<>(null);
 

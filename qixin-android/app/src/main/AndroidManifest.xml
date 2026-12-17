@@ -1,9 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="cn.qixin.sync" android:versionCode="25" android:versionName="0.18.0">
+    package="cn.qixin.sync" android:versionCode="30" android:versionName="0.23.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_MOCK_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -78,6 +79,14 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_reading" />
+        </receiver>
+        <receiver android:name=".WeatherSession" android:exported="false" />
+        <receiver android:name=".GlowAlerts" android:exported="false" />
+        <receiver android:name=".DesktopWidget$Glow" android:exported="false" android:label="栖心火烧云" android:icon="@drawable/desk_sun">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/desk_glow" />
         </receiver>
         <receiver android:name=".DesktopWidget$Weather" android:exported="false" android:label="栖心本地天气" android:icon="@drawable/desk_sun">
             <intent-filter>

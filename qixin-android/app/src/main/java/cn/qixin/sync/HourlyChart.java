@@ -70,7 +70,10 @@ final class HourlyChart extends LinearLayout {
     private String description(Hour h) {
         return date(h.time.toLocalDate()) + " " + h.label() + "  " + condition(h.code) + " " + degrees(h.temp)
                 + "  ·  湿度 " + unit(h.humidity,"%") + "\n风速 " + unit(h.wind," km/h")
-                + "  ·  降水量 " + mm(h.amount) + (Double.isFinite(h.chance) ? "  ·  " + unit(h.chance, "%") : "");
+                + "  ·  降水量 " + mm(h.amount) + (Double.isFinite(h.chance) ? "  ·  " + unit(h.chance, "%") : "")
+                + (Double.isFinite(h.gust) ? "\n阵风 " + unit(h.gust," km/h") : "")
+                + (Double.isFinite(h.visibility) ? "  ·  能见度 " + unit(h.visibility/1000," km") : "")
+                + (h.snowfall>0 ? String.format(java.util.Locale.ROOT,"  ·  降雪 %.1f cm",h.snowfall) : "");
     }
 
     private void select(int index) {

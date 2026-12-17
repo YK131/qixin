@@ -174,6 +174,7 @@ public final class MainActivity extends Activity {
                 else panel.show();
                 break;
             case "FOCUS": tools.focus(); break;
+            case "GLOW": tools.glow(); break;
             case "WEATHER": tools.weather(); break;
             case "NEWS": tools.news(); break;
             case "MOOD": tools.report(); break;
@@ -237,6 +238,10 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if(requestCode==WeatherCities.REQUEST) tools.cities.locate();
+        if(requestCode==SevereWeather.ID) SevereWeather.enable(this,grantResults.length>0 && grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);
+        if(requestCode==WeatherSession.ID) WeatherSession.permission(this,grantResults.length>0 && grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);
+        if(requestCode==GlowAlerts.ID) GlowAlerts.enable(this,grantResults.length>0 && grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);
         if (requestCode == SnowJob.PERMISSION)
             SnowJob.configure(this,grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
         if (requestCode == 121) courses.refresh();
@@ -255,6 +260,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         ai.saveDraft();
         tools.suspendFocus();
+        tools.cities.cancel();
         friends.suspend();
         handler.removeCallbacks(homeClock);
         handler.removeCallbacks(poll);
@@ -264,6 +270,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (authenticating && busy) return;
         if (isWorkspaceScreen()) { ai.show(); return; }
+        if ("天气地点".equals(lastScreen) || "火烧云预报".equals(lastScreen)) { tools.weather(); return; }
         if (authenticating || section != 0) {
             section = 0;
             showRecords();

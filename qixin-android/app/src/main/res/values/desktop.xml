@@ -1,4 +1,10 @@
 <resources>
+    <item name="glow_switch" type="id" />
+    <item name="risk_switch" type="id" />
+    <item name="trip_clock" type="id" />
+    <item name="trip_choices" type="id" />
+    <item name="trip_end" type="id" />
+    <string name="desk_glow_desc">下一场朝晚霞、指数和观赏方向</string>
     <item name="snow_switch" type="id" />
     <string name="desk_today_desc">时钟、下一节课和今日进度</string>
     <string name="desk_month_desc">切换月份，点日期查看安排</string>

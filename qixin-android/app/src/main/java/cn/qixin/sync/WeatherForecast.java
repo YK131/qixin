@@ -18,28 +18,27 @@ import java.util.Locale;
 final class WeatherForecast {
     static final String CACHE = "weather-forecast";
     static final String IFS = "ecmwf_ifs";
-    static final String AUTO = "best_match";
     static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("MM/dd HH:mm", Locale.CHINA);
     private static final String FIELDS =
             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,pressure_msl,is_day"
-            + "&hourly=temperature_2m,weather_code,precipitation,precipitation_probability,wind_speed_10m,relative_humidity_2m,is_day"
+            + "&hourly=temperature_2m,weather_code,precipitation,precipitation_probability,wind_speed_10m,relative_humidity_2m,is_day,cloud_cover_low,cloud_cover_mid,cloud_cover_high,total_column_integrated_water_vapour,visibility,snowfall,wind_gusts_10m,snow_depth,rain"
+            + "&minutely_15=precipitation,rain,snowfall&forecast_minutely_15=16"
             + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset"
             + "&timezone=auto&forecast_days=7&models=";
 
     interface Request { JSONObject get(String url) throws Exception; }
 
-    static String endpoint(SharedPreferences prefs) {
+    static String point(SharedPreferences prefs) {
         return "https://api.open-meteo.com/v1/forecast?latitude=" + prefs.getString("weather-lat", "32.0603")
-                + "&longitude=" + prefs.getString("weather-lon", "118.7969") + FIELDS;
+                + "&longitude=" + prefs.getString("weather-lon", "118.7969");
+    }
+
+    static String endpoint(SharedPreferences prefs) {
+        return point(prefs) + FIELDS;
     }
 
     static JSONObject fetch(String endpoint, Request request) throws Exception {
-        try {
-            return checked(request.get(endpoint + IFS), IFS);
-        } catch (Exception failed) {
-            if (Thread.currentThread().isInterrupted()) throw failed;
-            return checked(request.get(endpoint + AUTO), AUTO);
-        }
+        return checked(request.get(endpoint + IFS), IFS);
     }
 
     private static JSONObject checked(JSONObject raw, String model) throws JSONException {
@@ -50,20 +49,30 @@ final class WeatherForecast {
 
     static void store(Context context, JSONObject raw) {
         WeatherForecast f;
-        try { f = new WeatherForecast(raw); }
-        catch (JSONException | RuntimeException invalid) { return; }
         SharedPreferences prefs = DesktopData.tools(context);
-        String text = condition(f.now.code) + " · " + unit(f.now.temp," °C");
+        try {
+            if(raw.has("satellite")) {
+                JSONArray rows=DesktopData.array(prefs.getString(GlowLog.KEY,"[]"));
+                raw.put("qixin_proxy_bias",new GlowLog.Stats(rows,GlowLog.location(prefs)).bias());
+            }
+            f = new WeatherForecast(raw);
+        }
+        catch (JSONException | RuntimeException invalid) { return; }
         prefs.edit().putString(CACHE,raw.toString()).putLong("weather-fetched",System.currentTimeMillis())
-                .putString("weather-now",text).putString("weather-time",f.now.time.toString().replace('T',' ')).apply();
+                .remove("weather-now").remove("weather-time").apply();
         SnowJob.notifyIfNeeded(context,f);
-        DesktopWidget.refresh(context, DesktopWidget.Kind.WEATHER, DesktopWidget.Kind.TODAY);
+        SevereWeather.check(context,f);
+        GlowAlerts.update(context,f);
+        DesktopWidget.refresh(context, DesktopWidget.Kind.WEATHER, DesktopWidget.Kind.TODAY, DesktopWidget.Kind.GLOW);
     }
 
     static WeatherForecast cached(SharedPreferences prefs) {
         String raw = prefs.getString(CACHE, "");
         if (raw.isEmpty()) return null;
-        try { return new WeatherForecast(new JSONObject(raw)); }
+        try {
+            JSONObject json=new JSONObject(raw);
+            return IFS.equals(json.optString("qixin_model")) ? new WeatherForecast(json) : null;
+        }
         catch (JSONException | RuntimeException ignored) { return null; }
     }
 
@@ -71,7 +80,7 @@ final class WeatherForecast {
         final LocalDateTime time;
         final int code;
         final boolean day;
-        final double temp, wind, humidity, chance, amount;
+        final double temp, wind, humidity, chance, amount, visibility, gust, snowfall;
         Hour(JSONObject data, int index, LocalDateTime time) {
             this.time = time;
             temp = number(data, "temperature_2m", index);
@@ -83,6 +92,9 @@ final class WeatherForecast {
             humidity = number(data, "relative_humidity_2m", index);
             chance = number(data, "precipitation_probability", index);
             amount = number(data, "precipitation", index);
+            visibility = number(data,"visibility",index);
+            gust = number(data,"wind_gusts_10m",index);
+            snowfall = number(data,"snowfall",index);
         }
         String rain() { return Double.isFinite(chance) ? unit(chance, "%") : mm(amount); }
         String label() { return time.toLocalTime().format(Course.CLOCK); }
@@ -116,6 +128,12 @@ final class WeatherForecast {
         return array == null ? Double.NaN : array.optDouble(i);
     }
 
+    final JSONObject forecast;
+    private GlowForecast sky;
+    GlowForecast sky() {
+        if (sky==null) sky=new GlowForecast(forecast,this);
+        return sky;
+    }
     final Hour now;
     final double apparent, pressure;
     final String direction, source, zone;
@@ -123,7 +141,8 @@ final class WeatherForecast {
     final List<Day> days = new ArrayList<>(7);
 
     WeatherForecast(JSONObject raw) throws JSONException {
-        source = IFS.equals(raw.optString("qixin_model")) ? "ECMWF IFS" : "Open-Meteo 自动预报";
+        forecast = raw;
+        source = "ECMWF IFS";
         zone = raw.optString("timezone", "");
         JSONObject current = raw.getJSONObject("current");
         now = new Hour(current, -1, LocalDateTime.parse(current.getString("time")));

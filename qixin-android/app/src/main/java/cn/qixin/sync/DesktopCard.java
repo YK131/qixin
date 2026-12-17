@@ -117,7 +117,7 @@ final class DesktopCard {
         root.setInt(R.id.desk_back, "setImageAlpha", Math.round(255 * (.7f + .003f * style.opacity)));
         root.setImageViewResource(R.id.desk_icon, kind.icon);
         root.setInt(R.id.desk_icon, "setColorFilter", style.accent);
-        boolean scene = kind == Kind.READING || kind == Kind.TODAY || kind == Kind.WEATHER || kind == Kind.FOCUS;
+        boolean scene = kind == Kind.READING || kind == Kind.TODAY || kind == Kind.WEATHER || kind == Kind.GLOW || kind == Kind.FOCUS;
         visible(root, R.id.desk_scene, scene);
         visible(root, R.id.desk_icon, !mini && (kind != Kind.MONTH || width >= 260));
         visible(root, R.id.desk_header, kind != Kind.QUICK);
@@ -141,6 +141,14 @@ final class DesktopCard {
             case FOCUS: focus(); break;
             case READING: reading(); break;
             case WEATHER: weather(); break;
+            case GLOW:
+                WeatherForecast wf=data.weather().forecast;
+                GlowForecast.Event e=wf==null ? null : wf.sky().next(wf.sky().localNow());
+                if(e==null) { empty("火烧云预报","点此更新天气"); break; }
+                heading((mini ? "" : data.tools.getString("weather-city","南京")+"  ")+e.name()+" "+e.score+"分");
+                feature(e.peak.format(Course.CLOCK)+"  "+e.direction(),date(e.at.toLocalDate())+" "+e.rating(),mini ? 13 : 18);
+                if(height>=130) line("",e.window(),open("GLOW"));
+                break;
             case NEWS: news(); break;
             case MOOD: mood(); break;
             case INBOX: inbox(); break;
@@ -170,7 +178,11 @@ final class DesktopCard {
         if (height >= 148) {
             List<DesktopData.Event> agenda = data.agenda();
             if (!agenda.isEmpty()) event(agenda.get(0));
-            else line("天气", data.tools.getString("weather-now", "点此查看本地天气"), open("WEATHER"));
+            else {
+                WeatherForecast current=data.weather().forecast;
+                String today=current==null ? "点此查看本地天气" : condition(current.now.code)+" · "+unit(current.now.temp," °C");
+                line("天气",today,open("WEATHER"));
+            }
         }
     }
 
@@ -307,9 +319,7 @@ final class DesktopCard {
         WeatherWidget artwork = data.weather();
         WeatherForecast f = artwork.forecast;
         if (f == null) {
-            String when = data.tools.getString("weather-time", "");
-            feature(data.tools.getString("weather-now", "点此获取天气"),
-                    when.length() >= 16 ? when.substring(5,16) : "Open-Meteo",mini ? 14 : 21);
+            feature("点此获取天气","ECMWF IFS",mini ? 14 : 21);
             return;
         }
         boolean chart = width >= 250 && height >= 138;

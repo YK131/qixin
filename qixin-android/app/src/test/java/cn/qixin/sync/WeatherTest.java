@@ -80,22 +80,38 @@ public class WeatherTest {
         for (int code : new int[]{-1,56,61,66,67,80,96,99}) assertFalse(snowy(code));
     }
 
-    @Test public void sourceAndFallback() throws Exception {
+    @Test public void ecOnly() throws Exception {
         String endpoint = endpoint(DesktopData.tools(context));
         assertTrue(endpoint.contains("timezone=auto"));
         assertTrue(endpoint.contains("precipitation_probability"));
-        WeatherForecast fallback = new WeatherForecast(fetch(endpoint,url -> {
-            if (url.endsWith(IFS)) return sample().put("hourly",new JSONObject());
-            assertTrue(url.endsWith(AUTO));
-            return sample();
-        }));
-        assertTrue(fallback.source.contains("自动"));
+        int[] calls={0};
+        try {
+            fetch(endpoint,url -> {
+                calls[0]++;
+                assertTrue(url.endsWith(IFS));
+                return sample().put("hourly",new JSONObject());
+            });
+            fail("Invalid EC data should fail");
+        } catch (org.json.JSONException expected) { assertEquals(1,calls[0]); }
         assertEquals("ECMWF IFS",new WeatherForecast(fetch(endpoint,url -> {
             assertTrue(url.endsWith(IFS));
             return sample();
         })).source);
         DesktopData.tools(context).edit().putString(CACHE,"bad data").apply();
         assertNull(cached(DesktopData.tools(context)));
+    }
+
+    @Test public void legacyAutomaticForecastIsIgnoredOnDesktop() throws Exception {
+        android.content.SharedPreferences prefs=DesktopData.tools(context);
+        prefs.edit().putString(CACHE,sample().put("qixin_model","auto").toString())
+                .putString("weather-now","旧版天气").apply();
+        assertNull(cached(prefs));
+        DesktopUiTest ui=new DesktopUiTest();
+        View card=ui.card(new DesktopData(context),DesktopWidget.Kind.WEATHER,100,330,148);
+        assertFalse(ui.text(card).contains("旧版天气"));
+        WeatherForecast.store(context,sample());
+        assertNotNull(cached(prefs));
+        assertFalse(prefs.contains("weather-now"));
     }
 
     @Test public void optInAndDuplicateSnowNotifications() throws Exception {
@@ -150,7 +166,7 @@ public class WeatherTest {
         Canvas canvas=new Canvas(bitmap);
         canvas.drawColor(0xff92adba);
         v.draw(canvas);
-        try(FileOutputStream file=new FileOutputStream("w18-"+name+".png")) {
+        try(FileOutputStream file=new FileOutputStream("w23-"+name+".png")) {
             bitmap.compress(Bitmap.CompressFormat.PNG,100,file);
         }
     }
@@ -167,7 +183,11 @@ public class WeatherTest {
         View root=((ViewGroup)app.findViewById(android.R.id.content)).getChildAt(0);
         measure(root,390,844);
         save(root,"forecast");
-        LinearLayout chart=(LinearLayout)area.getChildAt(f.snowNotice().isEmpty() ? 1 : 2);
+        int chartAt=0;
+        while(chartAt<area.getChildCount() && !(area.getChildAt(chartAt) instanceof LinearLayout &&
+                ((LinearLayout)area.getChildAt(chartAt)).getChildAt(1) instanceof HorizontalScrollView)) chartAt++;
+        assertTrue(chartAt<area.getChildCount());
+        LinearLayout chart=(LinearLayout)area.getChildAt(chartAt);
         HorizontalScrollView scroll=(HorizontalScrollView)chart.getChildAt(1);
         HourlyChart hours=(HourlyChart)scroll.getChildAt(0);
         assertEquals(48,hours.getChildCount());
@@ -191,9 +211,14 @@ public class WeatherTest {
         ((LinearLayout)chart.getChildAt(0)).getChildAt(1).performClick();
         assertEquals(0,scroll.getScrollX());
         ScrollView outer = (ScrollView)app.page().getParent();
-        outer.scrollTo(0,556);
+        int offset=area.getTop()-8;
+        outer.scrollTo(0,offset+area.getChildAt(chartAt+1).getTop());
+        save(root,"insights");
+        outer.scrollTo(0,offset+area.getChildAt(chartAt+4).getTop());
+        save(root,"snow");
+        outer.scrollTo(0,offset+area.getChildAt(chartAt+7).getTop());
         save(root,"week");
-        outer.scrollTo(0,2000);
+        outer.scrollTo(0,5000);
         save(root,"alerts");
         outer.scrollTo(0,0);
         app.look.mode=2;

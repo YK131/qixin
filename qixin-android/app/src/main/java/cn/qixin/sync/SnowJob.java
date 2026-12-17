@@ -22,7 +22,7 @@ import org.json.JSONObject;
 
 import java.util.concurrent.TimeUnit;
 
-/** Only scheduled after the user explicitly opts into snow alerts for the configured location. */
+/** Only scheduled after the user explicitly opts into weather alerts for the configured location. */
 public final class SnowJob extends JobService {
     static final int PERMISSION = 128;
     private static final int ID = 1810;
@@ -40,9 +40,24 @@ public final class SnowJob extends JobService {
         configure(app,control.isChecked());
     }
 
+    static boolean schedule(Context app) {
+        JobInfo job=new JobInfo.Builder(ID,new ComponentName(app,SnowJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
+                .setPeriodic(TimeUnit.HOURS.toMillis(3)).build();
+        try { return app.getSystemService(JobScheduler.class).schedule(job)==JobScheduler.RESULT_SUCCESS; }
+        catch(IllegalStateException | SecurityException unavailable) { return false; }
+    }
+
+    private static boolean needed(SharedPreferences p) {
+        return p.getBoolean(ENABLED,false) || p.getBoolean(GlowAlerts.ENABLED,false) || p.getBoolean(SevereWeather.ENABLED,false);
+    }
+    static void cancelIfIdle(Context c) {
+        if(!needed(DesktopData.tools(c))) c.getSystemService(JobScheduler.class).cancel(ID);
+    }
+
     static void configure(MainActivity app, boolean enable) {
         SharedPreferences prefs = DesktopData.tools(app);
-        JobScheduler scheduler = app.getSystemService(JobScheduler.class);
+
         NotificationManager notices = app.getSystemService(NotificationManager.class);
         boolean active = false;
         String error = "";
@@ -51,17 +66,13 @@ public final class SnowJob extends JobService {
             if (!notices.areNotificationsEnabled() || notices.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE) {
                 error = "请先在系统设置中允许栖心发送降雪通知。";
             } else {
-                JobInfo job = new JobInfo.Builder(ID,new ComponentName(app,SnowJob.class))
-                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
-                        .setPeriodic(TimeUnit.HOURS.toMillis(3)).build();
-                try { active = scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS; }
-                catch (IllegalStateException | SecurityException unavailable) { active = false; }
+                active=schedule(app);
                 if (!active) error = "暂时无法安排后台检查，请稍后再试。";
             }
         }
         prefs.edit().putBoolean(ENABLED,active).apply();
         if (!active) {
-            scheduler.cancel(ID);
+            cancelIfIdle(app);
             notices.cancel(ID);
         } else if (System.currentTimeMillis()-prefs.getLong("weather-fetched",0)<3600000) {
             WeatherForecast cached = WeatherForecast.cached(prefs);
@@ -97,21 +108,21 @@ public final class SnowJob extends JobService {
 
     @Override public boolean onStartJob(JobParameters params) {
         SharedPreferences prefs = DesktopData.tools(this);
-        if (!prefs.getBoolean(ENABLED,false)) return false;
+        if (!needed(prefs)) return false;
         long age = System.currentTimeMillis()-prefs.getLong("weather-fetched",0);
         if (age >= 0 && age < TimeUnit.MINUTES.toMillis(30)) return false;
         String endpoint = WeatherForecast.endpoint(prefs);
         worker = new Thread(() -> {
             Thread task = Thread.currentThread();
             JSONObject raw = null;
-            try { raw = WeatherForecast.fetch(endpoint,ToolPages::getJson); }
+            try { raw = GlowData.fetch(endpoint); }
             catch (Exception unavailable) { /* Keep last forecast until the next check. */ }
             JSONObject result = raw;
             new Handler(Looper.getMainLooper()).post(() -> {
                 if (worker != task) return;
                 worker = null;
                 try {
-                    if (result != null && prefs.getBoolean(ENABLED,false) && endpoint.equals(WeatherForecast.endpoint(prefs)))
+                    if (result != null && needed(prefs) && endpoint.equals(WeatherForecast.endpoint(prefs)))
                         WeatherForecast.store(this,result);
                 } finally { jobFinished(params,false); }
             });

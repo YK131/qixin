@@ -34,17 +34,32 @@ final class WeatherPanel {
         if (f == null) {
             LinearLayout empty = app.card(area);
             app.homeHeading(empty, home ? "本地天气" : city, home ? "查看天气  ›" : "切换城市", home ? refresh : changeCity);
-            app.label(empty, home ? city + "  ·  查看逐小时气温与降雪预报" : state, 14, look.muted);
+            app.label(empty, home ? city + "  ·  查看逐小时天气与火烧云预报" : state, 14, look.muted);
             if (!home && !state.contains("正在")) app.button(empty,"重新获取",refresh,true);
             if (!home) snowSettings(area);
             return;
         }
         if (!state.isEmpty()) app.label(area, state, 13, look.muted);
         hero(area,f,home);
-        if (!f.snowNotice().isEmpty()) snow(area,f,home);
+        LinearLayout snowBanner=!f.snowNotice().isEmpty()?snow(area,f,home):null;
+        SevereWeather.render(app,area,f);
+        new GlowPanel(app,city,f,refresh).banner(area);
         LinearLayout chart = app.card(area);
         new HourlyChart(app,f,chart,home ? refresh : null);
         if (!home) {
+            WeatherCards cards=new WeatherCards(app,area,f);
+            cards.rain();
+            cards.air();
+            cards.solar();
+            LinearLayout snowCard=cards.snow();
+            if(snowBanner!=null) {
+                snowBanner.setFocusable(true);
+                snowBanner.setOnClickListener(v->{
+                    if(app.page().getParent() instanceof android.widget.ScrollView)
+                        ((android.widget.ScrollView)app.page().getParent()).smoothScrollTo(0,area.getTop()+snowCard.getTop()-app.dp(8));
+                });
+            }
+            WeatherSession.show(app,area);
             LinearLayout details = app.card(area);
             app.title(details,"天气详情");
             Day d = f.days.get(0);
@@ -73,6 +88,8 @@ final class WeatherPanel {
         control.setOnClickListener(v -> SnowJob.toggle(app, control));
         card.addView(control,new LinearLayout.LayoutParams(-1,-2));
         app.label(card,"开启后，系统约每 3 小时联网检查所选坐标。未来 24 小时有雪时，每天最多通知一次。",13,look.muted);
+        GlowAlerts.control(app,card);
+        SevereWeather.control(app,card);
     }
 
     private void hero(LinearLayout area, WeatherForecast f, boolean home) {
@@ -99,12 +116,47 @@ final class WeatherPanel {
                 ridge.reset();
                 ridge.addRoundRect(0,0,w,h,radius,radius,Path.Direction.CW);
                 c.clipPath(ridge);
-                if (!f.now.day) {
-                    for (int i=0; i<19; i++) {
-                        p.setColor(i%3==0 ? 0x93ffffff : 0x4cffffff);
+                boolean animate=look.animate();
+                double seconds=animate ? android.os.SystemClock.uptimeMillis()/1000d : 0;
+                if (f.now.code>=51) {
+                    boolean snow=snowy(f.now.code);
+                    p.setStrokeWidth(app.dp(1));
+                    if(f.now.code>=95) {
+                        float pulse=(float) Math.pow(Math.max(0,Math.cos(seconds*1.12)),22);
+                        p.setColor(Appearance.alpha(0xffffedbb, (int)(65+100*pulse)));
+                        ridge.reset();ridge.moveTo(.74f*w,.04f*h);ridge.lineTo(.65f*w,.32f*h);
+                        ridge.lineTo(.71f*w,.30f*h);ridge.lineTo(.62f*w,.57f*h);
+                        ridge.lineTo(.77f*w,.24f*h);ridge.lineTo(.70f*w,.25f*h);ridge.close();
+                        c.drawPath(ridge,p);
+                    }
+                    for (int i=0;i<42;i++) {
+                        p.setColor(snow ? 0xceffffff : night ? 0x678ed2ff : 0x55568cb5);
+                        float x=w*((i*31%43)/43f);
+                        double speed=(snow ? .11 : .72)*(1+.22*(i%4));
+                        float y=h*(float)((seconds*speed+(i*17%43)/43d)%1);
+                        if (snow) c.drawCircle(x+app.dp(6)*(float)Math.sin(i+seconds*speed*5),y,
+                                app.dp(1)*(1+.5f*(i%3)),p);
+                        else {
+                            x-=y*.18f;
+                            c.drawLine(x,y,x+app.dp(2),y-app.dp(11),p);
+                            if(i%4==0) {
+                                c.drawOval(x-app.dp(1),y-app.dp(3),x+app.dp(2),y+app.dp(3),p);
+                                p.setColor(0xaaffffff);
+                                c.drawCircle(x,y,app.dp(1),p);
+                            }
+                        }
+                    }
+                } else if (!f.now.day && f.now.code<=2) {
+                    for (int i=0;i<19;i++) {
+                        p.setColor(Appearance.alpha(0xffffffff,(int)(125+73*Math.sin(seconds*1.7+i*2))));
                         c.drawCircle(w*(.38f+.58f*((i*37)%47)/47), h*(.08f+.56f*((i*19)%43)/43),app.dp(1),p);
                     }
-                }
+                } else if(f.now.day && f.now.code<=1) {
+                    float cx=.8f*w,cy=.45f*h,r=h*(.7f+.07f*(float)Math.sin(seconds*1.1));
+                    p.setShader(new android.graphics.RadialGradient(cx,cy,r,0xbffff6ac,0x00ffeda0,android.graphics.Shader.TileMode.CLAMP));
+                    c.drawCircle(cx,cy,r,p);p.setShader(null);
+                } else animate=false;
+                if (animate && isShown() && getWindowVisibility()==VISIBLE) postInvalidateDelayed(66);
                 for (int i=0; i<3; i++) {
                     p.setColor(night ? 0x35132649 : 0x226193a1);
                     ridge.reset();
@@ -155,7 +207,7 @@ final class WeatherPanel {
         v.setOnClickListener(button -> action.run());
     }
 
-    private void snow(LinearLayout area, WeatherForecast f, boolean home) {
+    private LinearLayout snow(LinearLayout area, WeatherForecast f, boolean home) {
         LinearLayout badge = app.row(area);
         badge.setBackground(app.background(look.dark ? 0xff203e5d : 0xffdeedff,20));
         badge.setGravity(Gravity.CENTER_VERTICAL);
@@ -168,7 +220,8 @@ final class WeatherPanel {
         int blue = look.dark ? 0xffcce7ff : 0xff174f82;
         TextView notice = app.label(copy,"降雪提醒  ·  "+f.snowNotice(),14,blue);
         look.text(notice,14,true);
-        if (!home) app.label(copy,"注意保暖，出行留意路面积雪和结冰。",12,blue);
+        if (!home) app.label(copy,(f.nextSnow()!=null?"整点预报":"每日预报")+"  ·  查看降雪量与积雪深度  ›",12,blue);
+        return badge;
     }
 
     private void fit(TextView v, int max) {
@@ -193,7 +246,7 @@ final class WeatherPanel {
 
     private void week(LinearLayout area, WeatherForecast f) {
         LinearLayout week = app.card(area);
-        app.title(week,f.days.size()+" 日预报");
+        app.title(week,f.days.size()+" 日预报 · ECMWF");
         double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
         for (Day day : f.days) {
             min = Math.min(min,day.min);

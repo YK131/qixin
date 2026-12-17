@@ -76,6 +76,7 @@ final class ToolPages {
     private String mood = "心流在线";
     private String activity = "阅读";
     private String weatherTag = "晴";
+    final WeatherCities cities;
     private String loadingWeather;
     private Consumer<Boolean> weatherResult;
     private Runnable focusTick;
@@ -83,6 +84,7 @@ final class ToolPages {
 
     ToolPages(MainActivity app) {
         this.app = app;
+        cities=new WeatherCities(app);
         preferences = DesktopData.tools(app);
         catalog = catalog(app);
         mood = preferences.getString("music-mood", mood);
@@ -794,6 +796,13 @@ final class ToolPages {
         showWeather(area,true);
     }
 
+    void glow() {
+        WeatherForecast f=WeatherForecast.cached(preferences);
+        GlowForecast.Event next=f==null ? null : f.sky().next(f.sky().localNow());
+        if(next==null) { weather(); return; }
+        new GlowPanel(app,preferences.getString("weather-city","南京"),f,this::weather).open(next);
+    }
+
     void weather() {
         app.toolScreen("天气", "当地时间  ·  气温 °C  ·  降水概率 %");
         LinearLayout area = app.column();
@@ -817,7 +826,7 @@ final class ToolPages {
         };
         if (endpoint.equals(loadingWeather)) return;
         loadingWeather = endpoint;
-        load(() -> WeatherForecast.fetch(endpoint,ToolPages::getJson),
+        load(() -> GlowData.fetch(endpoint),
                 data -> finishWeather(endpoint,data), () -> finishWeather(endpoint,null));
     }
 
@@ -830,27 +839,83 @@ final class ToolPages {
         if (callback != null) callback.accept(raw != null);
     }
 
-    private void weatherLocation() {
-        start("天气地点", "输入城市名称和十进制坐标。");
+    void weatherLocation() {
+        app.toolScreen("天气地点","按城市名搜索，或输入经纬度指定观赏地点。");
+        app.button(app.page(),"‹ 返回天气",this::weather,false);
+        cities.show();
+        LinearLayout search = app.card(app.page());
+        EditText query = app.field(search,"搜索城市","",InputType.TYPE_CLASS_TEXT,false);
+        query.setHint("例如南京、杭州或 Tokyo");
+        Button submit = app.button(search,"搜索",()->{},true);
+        LinearLayout results = app.column();
+        search.addView(results);
+        submit.setOnClickListener(v -> {
+            String key=MainActivity.value(query).trim();
+            if (key.length()<2) { toast("请至少输入两个字符"); return; }
+            results.removeAllViews();
+            submit.setEnabled(false);
+            submit.setText("搜索中…");
+            Runnable ready=()->{ submit.setEnabled(true); submit.setText("搜索"); };
+            load(()->getJson("https://geocoding-api.open-meteo.com/v1/search?name="+Uri.encode(key)
+                    +"&count=8&language=zh&format=json"), json -> {
+                ready.run();
+                if (!results.isAttachedToWindow()) return;
+                JSONArray rows=json.optJSONArray("results");
+                if (rows!=null) for (int i=0;i<rows.length();i++) {
+                    JSONObject place=rows.optJSONObject(i);
+                    if (place==null) continue;
+                    String name=place.optString("name").trim();
+                    double x=place.optDouble("latitude"), y=place.optDouble("longitude");
+                    if (name.isEmpty() || !(Math.abs(x)<=90 && Math.abs(y)<=180)) continue;
+                    String region=place.optString("admin1");
+                    String country=place.optString("country");
+                    String label=name+(region.isEmpty() || region.equals(name) ? "" : " · "+region)
+                            +(country.isEmpty() ? "" : " · "+country);
+                    app.button(results,label,()->saveLocation(name,x,y),false);
+                }
+                if (results.getChildCount()==0) app.label(results,"未找到地点，试试其他名称或手动填写坐标。",14,app.look.muted);
+            },()->{
+                ready.run();
+                if (results.isAttachedToWindow()) app.label(results,"搜索暂不可用，请检查网络。",14,app.look.muted);
+            });
+        });
+        app.label(search,"搜索词发送至 Open-Meteo，地点数据来自 GeoNames。点选结果后切换。",12,app.look.muted);
         LinearLayout card = app.card(app.page());
+        app.title(card,"自定义地点");
         EditText city = app.field(card, "城市", preferences.getString("weather-city", "南京"), 1, false);
         int number = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED;
         EditText lat = app.field(card, "纬度", preferences.getString("weather-lat", "32.0603"), number, false);
         EditText lon = app.field(card, "经度", preferences.getString("weather-lon", "118.7969"), number, false);
         app.button(card, "保存并获取天气", () -> {
             try {
-                String name = MainActivity.value(city).trim();
-                double x = Double.parseDouble(MainActivity.value(lat)), y = Double.parseDouble(MainActivity.value(lon));
-                if (name.isEmpty() || !Double.isFinite(x) || !Double.isFinite(y) || Math.abs(x) > 90 || Math.abs(y) > 180)
-                    throw new IllegalArgumentException();
-                preferences.edit().putString("weather-city", name).putString("weather-lat", Double.toString(x))
-                        .putString("weather-lon", Double.toString(y)).remove("weather-now").remove("weather-time")
-                        .remove(WeatherForecast.CACHE).remove("weather-fetched")
-                        .remove("snow-event").remove("snow-sent").apply();
-                DesktopWidget.refresh(app, DesktopWidget.Kind.WEATHER, DesktopWidget.Kind.TODAY);
-                weather();
-            } catch (Exception error) { toast("请输入城市和有效的经纬度"); }
+                saveLocation(MainActivity.value(city).trim(),Double.parseDouble(MainActivity.value(lat)),
+                        Double.parseDouble(MainActivity.value(lon)));
+            } catch (NumberFormatException error) { toast("请输入有效的经纬度"); }
         }, true);
+    }
+
+    void saveLocation(String name,double x,double y) {
+        if (name.isEmpty() || !Double.isFinite(x) || !Double.isFinite(y) || Math.abs(x)>90 || Math.abs(y)>180) {
+            toast("请输入地点和有效的经纬度");
+            return;
+        }
+        cities.cancel();
+        if(x==Double.parseDouble(preferences.getString("weather-lat","32.0603")) &&
+                y==Double.parseDouble(preferences.getString("weather-lon","118.7969"))) {
+            preferences.edit().putString("weather-city",name).apply();
+            weather();return;
+        }
+        WeatherSession.stop(app);
+        SevereWeather.clear(app);
+        app.getSystemService(android.app.NotificationManager.class).cancel(GlowAlerts.ID);
+        app.getSystemService(android.app.NotificationManager.class).cancel(1810);
+        preferences.edit().putString("weather-city", name).putString("weather-lat", Double.toString(x))
+                .putString("weather-lon", Double.toString(y)).remove("weather-now").remove("weather-time")
+                .remove(WeatherForecast.CACHE).remove("weather-fetched")
+                .remove("snow-event").remove("snow-sent").apply();
+        GlowAlerts.update(app,null);
+        DesktopWidget.refresh(app, DesktopWidget.Kind.WEATHER, DesktopWidget.Kind.GLOW, DesktopWidget.Kind.TODAY);
+        weather();
     }
 
     private boolean loadingNews;
@@ -1126,7 +1191,7 @@ final class ToolPages {
 
     private void toast(String message) { Toast.makeText(app, message, Toast.LENGTH_SHORT).show(); }
 
-    private void load(Callable<JSONObject> work, Consumer<JSONObject> success, Runnable failure) {
+    void load(Callable<JSONObject> work, Consumer<JSONObject> success, Runnable failure) {
         network.execute(() -> {
             try {
                 JSONObject value = work.call();
@@ -1138,20 +1203,28 @@ final class ToolPages {
     }
 
     static JSONObject getJson(String url) throws Exception {
+        return new JSONObject(getText(url,12000,16000));
+    }
+
+    static String getText(String url,int connectTimeout,int readTimeout) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
         conn.setInstanceFollowRedirects(false);
         if (GithubUpdate.LATEST_API.equals(url)) {
             conn.setRequestProperty("Accept", "application/vnd.github+json");
             conn.setRequestProperty("User-Agent", "Qixin-Android");
         }
-        conn.setConnectTimeout(12000);
-        conn.setReadTimeout(16000);
+        conn.setConnectTimeout(connectTimeout);
+        conn.setReadTimeout(readTimeout);
         try (InputStream input = conn.getInputStream()) {
-            return readJson(input, 1024 * 1024);
+            return readText(input, 1024 * 1024);
         } finally { conn.disconnect(); }
     }
 
     private static JSONObject readJson(InputStream input, int limit) throws Exception {
+        return new JSONObject(readText(input,limit));
+    }
+
+    private static String readText(InputStream input,int limit) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int count;
@@ -1159,6 +1232,6 @@ final class ToolPages {
             if (output.size() + count > limit) throw new IllegalArgumentException("数据大小超出限制");
             output.write(buffer,0,count);
         }
-        return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+        return new String(output.toByteArray(), StandardCharsets.UTF_8);
     }
 }

@@ -72,6 +72,7 @@ public final class CourseAlarm extends BroadcastReceiver {
             schedule(context);
             CourseWidget.refresh(context);
             FocusTimer.restore(context);
+            GlowAlerts.update(context,WeatherForecast.cached(DesktopData.tools(context)));
             DesktopWidget.refresh(context);
             return;
         }

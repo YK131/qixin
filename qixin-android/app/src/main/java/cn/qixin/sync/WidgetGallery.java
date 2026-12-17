@@ -16,7 +16,7 @@ final class WidgetGallery {
     private static final DesktopWidget.Kind[][] GROUPS = {
             {TODAY, MONTH, TASKS, AGENDA},
             {HOMEWORK, EXAMS, FOCUS, NEWS},
-            {READING, MOOD, WEATHER, INBOX, QUICK}
+            {READING, MOOD, WEATHER, GLOW, INBOX, QUICK}
     };
 
     WidgetGallery(MainActivity app) { this.app = app; }
