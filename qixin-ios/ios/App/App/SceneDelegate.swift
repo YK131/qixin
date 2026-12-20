@@ -36,7 +36,7 @@ final class QixinController: CAPBridgeViewController {
 final class QixinCards: CAPPlugin, CAPBridgedPlugin {
     let identifier = "QixinCards"
     let jsName = "QixinCards"
-    let pluginMethods = [
+    let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "snapshot", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "timer", returnType: CAPPluginReturnPromise)
     ]
