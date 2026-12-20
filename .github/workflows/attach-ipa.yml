@@ -1,4 +1,4 @@
-name: Attach verified IPA to ninept draft
+name: Attach verified IPA to ninept sync release
 on:
   push:
     branches: [codex/ios-glow-v2-ipa]
@@ -32,5 +32,5 @@ jobs:
            assert z.read('Payload/App.app/public/weather.js')==pathlib.Path('qixin-ios/www/weather.js').read_bytes()
           print(hashlib.sha256(p.read_bytes()).hexdigest())
           PY
-          gh api repos/YK131/qixin/releases/489957428 | jq -e '.draft and .tag_name=="ninept-2026-12-20"'
-          gh api "https://uploads.github.com/repos/YK131/qixin/releases/489957428/assets?name=$ipa" -H 'Content-Type: application/octet-stream' --input "$ipa" --jq '[.id,.digest,.size]'
+          gh api repos/YK131/qixin/releases/489960766 | jq -e '.draft == false and .tag_name=="ninept-sync-2026-12-20"'
+          gh api "https://uploads.github.com/repos/YK131/qixin/releases/489960766/assets?name=$ipa" -H 'Content-Type: application/octet-stream' --input "$ipa" --jq '[.id,.digest,.size]'
