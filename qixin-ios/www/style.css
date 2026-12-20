@@ -1,0 +1,393 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+:root {
+  font:
+    16px -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+  --ink: #192f30;
+  --sub: #506769;
+  --accent: #176251;
+  --card: #ffffffca;
+  --wash: #e1eeeb;
+  --veil: #f5f6f155;
+  --base: #edf1ee;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --ink: #edf6f7;
+  --sub: #c0cfd4;
+  --accent: #9cddc4;
+  --card: #152a39e5;
+  --wash: #2b4450;
+  --veil: #0a1d30c7;
+  --base: #142632;
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--base);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+body:before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(var(--veil), var(--veil)),
+    url(lake_dawn.png) center/cover;
+}
+main,
+nav,
+section {
+  max-width: 710px;
+  margin: auto;
+}
+main {
+  padding: calc(22px + env(safe-area-inset-top)) 17px
+    calc(112px + env(safe-area-inset-bottom));
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 30px;
+  letter-spacing: 0.04em;
+}
+h2 {
+  font-size: 18px;
+}
+p {
+  white-space: pre-wrap;
+  margin: 8px 0;
+}
+small,
+label {
+  display: block;
+  color: var(--sub);
+  font-size: 13px;
+}
+article,
+nav,
+section {
+  background: var(--card);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  border-radius: 24px;
+  border: 1px solid #ffffff55;
+  box-shadow: 0 7px 23px #10302a08;
+}
+article {
+  padding: 17px;
+  margin: 14px 0;
+}
+header,
+.row,
+.spread {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+header,
+.spread {
+  justify-content: space-between;
+}
+.row > * {
+  min-width: 0;
+  flex: 1;
+}
+.stack {
+  display: grid;
+  gap: 9px;
+}
+.wrap {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  max-width: 100%;
+  color: inherit;
+  border: none;
+  background: var(--wash);
+  border-radius: 15px;
+  padding: 10px 12px;
+  min-height: 44px;
+}
+button {
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+button:active {
+  opacity: 0.6;
+}
+button:disabled {
+  opacity: 0.55;
+}
+input,
+textarea,
+select {
+  display: block;
+  width: 100%;
+  margin: 4px 0 10px;
+  font-size: 16px;
+  appearance: none;
+}
+textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+nav {
+  display: flex;
+  position: fixed;
+  bottom: calc(9px + env(safe-area-inset-bottom));
+  left: 10px;
+  right: 10px;
+  padding: 5px;
+  z-index: 2;
+}
+nav button {
+  background: none;
+  padding: 5px 0;
+  flex: 1;
+  color: var(--sub);
+  font-size: 11px;
+}
+nav svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  margin: 0 auto 2px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.active {
+  background: var(--wash);
+  color: var(--accent);
+}
+.primary {
+  background: var(--accent);
+  color: var(--base);
+}
+.plain {
+  background: none;
+  padding: 4px;
+  color: var(--accent);
+}
+.danger {
+  color: #ba4a43;
+  background: #ffeae6;
+}
+blockquote {
+  font:
+    600 21px/1.75 "Songti SC",
+    serif;
+  margin: 12px 0;
+}
+.big {
+  font-size: 34px;
+  letter-spacing: -1px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.list {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid #7f999633;
+  padding: 6px 0;
+  gap: 8px;
+}
+.item {
+  flex: 1;
+  text-align: left;
+  background: none;
+  padding: 6px 0;
+  font-size: 16px;
+}
+.done {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.empty {
+  padding: 13px 0 2px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  text-align: center;
+}
+.grid button {
+  padding: 5px 0;
+  position: relative;
+}
+.dot:after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 47%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#shade {
+  position: fixed;
+  inset: 0;
+  background: #09182560;
+  z-index: 4;
+  padding-top: env(safe-area-inset-top);
+}
+section {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-radius: 26px 26px 0 0;
+  max-height: 90%;
+  overflow: auto;
+  padding: 14px 19px calc(22px + env(safe-area-inset-bottom));
+  background: var(--base);
+}
+section header {
+  margin-bottom: 10px;
+}
+output {
+  position: fixed;
+  bottom: 20%;
+  left: 8%;
+  right: 8%;
+  text-align: center;
+  z-index: 8;
+  color: white;
+  background: #112f35ed;
+  border-radius: 18px;
+  padding: 12px;
+  pointer-events: none;
+}
+.sky {
+  background: linear-gradient(130deg, #214760, #4e859f);
+  color: white;
+}
+.sunset {
+  background: linear-gradient(124deg, #412b4a, #a44456 69%, #e68255);
+  color: white;
+}
+.sky small,
+.sunset small {
+  color: #fff;
+}
+.scroll {
+  overflow: auto;
+  display: flex;
+  gap: 8px;
+}
+.scroll > * {
+  flex: none;
+  text-align: center;
+}
+.scroll button {
+  min-width: 57px;
+}
+audio {
+  width: 100%;
+  margin-top: 12px;
+}
+.tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.tools button {
+  min-height: 66px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  section {
+    animation: up 0.22s ease-out;
+  }
+  @keyframes up {
+    from {
+      transform: translateY(40px);
+      opacity: 0.5;
+    }
+  }
+}
+.sky button,
+.sunset button {
+  background: #ffffff26;
+  color: white;
+  border: 1px solid #ffffff50;
+}
+.sky {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.sky:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.sky.clear:before,
+.sky.cloud:before {
+  background: radial-gradient(circle at 78% 43%, #ffdb9a99, transparent 39%);
+}
+.sky.wet:before,
+.sky.storm:before {
+  background: repeating-linear-gradient(
+    105deg,
+    transparent 0 18px,
+    #c9edff40 19px,
+    transparent 20px 34px
+  );
+}
+.sky.snow:before {
+  background: radial-gradient(#ffffff99 1.5px, transparent 2px) 0 0/26px 29px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sky.snow:before,
+  .sky.wet:before,
+  .sky.storm:before {
+    animation: fall 3s linear infinite;
+  }
+  .sky.clear:before,
+  .sky.cloud:before {
+    animation: breathe 5s ease-in-out infinite alternate;
+  }
+  @keyframes fall {
+    to {
+      background-position: -26px 87px;
+    }
+  }
+  @keyframes breathe {
+    from {
+      opacity: 0.48;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+a {
+  color: var(--accent);
+}

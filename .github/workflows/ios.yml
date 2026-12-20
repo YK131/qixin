@@ -1,0 +1,27 @@
+name: Qixin iOS IPA
+on:
+  push:
+    branches: [codex/ios-glow-v2-ipa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer"
+          xcodebuild -version
+          bash qixin-ios/build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qixin-ios-unsigned
+          path: qixin-ios/build/*.ipa
+          if-no-files-found: error

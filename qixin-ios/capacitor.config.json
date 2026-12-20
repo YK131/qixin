@@ -1,0 +1,6 @@
+{
+  "appId": "cn.qixin.sync.ios",
+  "appName": "栖心",
+  "webDir": "www",
+  "ios": { "contentInset": "never" }
+}
