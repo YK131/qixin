@@ -1,0 +1,36 @@
+name: Attach verified IPA to ninept draft
+on:
+  push:
+    branches: [codex/ios-glow-v2-ipa]
+    paths: [.github/workflows/attach-ipa.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50641673855 -n qixin-ios-unsigned
+          ipa=Qixin-0.23.0-GlowV2-unsigned.ipa
+          echo "f498bab11d0c65c3bef26188f3278fe34697e6d7a559112b61a44d4765a18947  $ipa" | sha256sum -c -
+          python - "$ipa" <<'PY'
+          import zipfile,plistlib,hashlib,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(p) as z:
+           assert z.testzip() is None
+           for root in ['Payload/App.app/','Payload/App.app/PlugIns/QixinWidgets.appex/']:
+            d=plistlib.loads(z.read(root+'Info.plist'))
+            print(d['CFBundleIdentifier'],d['CFBundleShortVersionString'],d['CFBundleSupportedPlatforms'])
+            assert d['CFBundleShortVersionString']=='0.23.0' and 'iPhoneOS' in d['CFBundleSupportedPlatforms']
+            assert len(z.read(root+d['CFBundleExecutable']))>4096
+           assert z.read('Payload/App.app/public/weather.js')==pathlib.Path('qixin-ios/www/weather.js').read_bytes()
+          print(hashlib.sha256(p.read_bytes()).hexdigest())
+          PY
+          gh api repos/YK131/qixin/releases/489957428 | jq -e '.draft and .tag_name=="ninept-2026-12-20"'
+          gh api "https://uploads.github.com/repos/YK131/qixin/releases/489957428/assets?name=$ipa" -H 'Content-Type: application/octet-stream' --input "$ipa" --jq '[.id,.digest,.size]'

@@ -2,6 +2,7 @@ name: Qixin iOS IPA
 on:
   push:
     branches: [codex/ios-glow-v2-ipa]
+    paths: ['qixin-ios/**']
   workflow_dispatch:
 permissions:
   contents: read
