@@ -26,3 +26,18 @@ jobs:
           name: qixin-ios-unsigned
           path: qixin-ios/build/*.ipa
           if-no-files-found: error
+  publish-campus:
+    needs: ipa
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Release campus notices for iOS 0.24.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qixin-ios-unsigned
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload ninept-sync-2026-12-20 Qixin-0.24.0-Campus-unsigned.ipa --repo YK131/qixin

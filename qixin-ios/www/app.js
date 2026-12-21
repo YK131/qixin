@@ -1,3 +1,4 @@
+import { categories, notices } from "./campus.js";
 import { plan, schedule } from "./alerts.js";
 import {
   iso,
@@ -1357,7 +1358,7 @@ function tools() {
       : "") +
     box(
       "常用工具",
-      `<div class="tools">${btn("专注计时", () => timer("专注"))}${btn("户外计时", () => timer("户外"))}${btn("情境音乐", music)}${btn("吃什么", () => meal())}${btn("AI 对话", ai)}${btn("好友与私聊", friends)}${btn("记录心情", () => edit("mood"))}${btn("写随笔", () => edit("note"))}</div>`,
+      `<div class="tools">${btn("校园通知", () => campus())}${btn("专注计时", () => timer("专注"))}${btn("户外计时", () => timer("户外"))}${btn("情境音乐", music)}${btn("吃什么", () => meal())}${btn("AI 对话", ai)}${btn("好友与私聊", friends)}${btn("记录心情", () => edit("mood"))}${btn("写随笔", () => edit("note"))}</div>`,
     ) +
     (native()
       ? box(
@@ -1422,7 +1423,7 @@ function tools() {
         )
         .join("")}</div>`,
     ) +
-    "<small>栖心 iOS · 0.23.0 预览版</small>"
+    "<small>栖心 iOS · 0.24.0 预览版</small>"
   );
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -1545,4 +1546,32 @@ function solar(f) {
       "</b></div><small>按预报时刻示意 · 黄金时刻见朝晚霞详情</small>",
     moon + " · " + Math.round(50 * (1 - Math.cos(2 * Math.PI * phase))) + "%",
   );
+}
+
+async function campus(i = 0, force = false) {
+  modal(
+    "校园通知",
+    '<div class="row" style="flex-wrap:wrap">' +
+      categories
+        .map((name, j) => btn(name, () => campus(j), i === j ? "primary" : ""))
+        .join("") +
+      '</div><div id="bulletins">正在读取东南大学官网…</div>',
+  );
+  const el = $("#bulletins");
+  const { rows, failed, at, url } = await notices(i, force);
+  if (!el.isConnected) return;
+  const link = (url, text) =>
+    `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(text)}</a>`;
+  el.innerHTML =
+    '<div class="row">' +
+    btn("刷新", () => campus(i, true)) +
+    link(url, i === 4 ? "学院官网" : "教务处官网") +
+    "</div><small>" +
+    (failed ? "部分栏目未更新，可能包含缓存。" : "") +
+    (Number.isFinite(at)
+      ? "抓取于 " + new Date(at).toLocaleString()
+      : "暂时无法连接官网") +
+    "</small>" +
+    (rows.map((r) => box(r.date, link(r.url, r.title))).join("") ||
+      empty("暂未获取相关通知，请查看官网"));
 }
