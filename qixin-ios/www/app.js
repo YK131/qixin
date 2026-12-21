@@ -1423,7 +1423,7 @@ function tools() {
         )
         .join("")}</div>`,
     ) +
-    "<small>栖心 iOS · 0.24.0 预览版</small>"
+    "<small>栖心 iOS · 0.24.1 预览版</small>"
   );
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -1555,9 +1555,26 @@ async function campus(i = 0, force = false) {
       categories
         .map((name, j) => btn(name, () => campus(j), i === j ? "primary" : ""))
         .join("") +
-      '</div><div id="bulletins">正在读取东南大学官网…</div>',
+      '</div><div id="campus-alerts"></div><div id="bulletins">正在读取东南大学官网…</div>',
   );
   const el = $("#bulletins");
+  if (native()) {
+    const panel = $("#campus-alerts");
+    const toggle = async (options = {}) => {
+      const state = await call("QixinCards", "campusAlerts", options);
+      if (panel.isConnected)
+        panel.innerHTML =
+          btn(state.enabled ? "关闭后台提醒" : "开启后台提醒", () =>
+            toggle({ enabled: !state.enabled }),
+          ) +
+          "<p><small>首次检查不提醒。检查六个栏目首页，时间由系统安排，请允许后台 App 刷新。" +
+          esc(state.status) +
+          "</small></p>";
+    };
+    toggle().catch(() => {
+      panel.textContent = "后台提醒暂不可用";
+    });
+  }
   const { rows, failed, at, url } = await notices(i, force);
   if (!el.isConnected) return;
   const link = (url, text) =>

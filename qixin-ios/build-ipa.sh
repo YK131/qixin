@@ -17,10 +17,10 @@ for bundle in "$app" "$app/PlugIns/QixinWidgets.appex"; do
   xcrun lipo "$bundle/$executable" -verify_arch arm64
 done
 ditto "$app" "$tmp/Payload/App.app"
-ipa="Qixin-0.24.0-Campus-unsigned.ipa"
+ipa="Qixin-0.24.1-Campus-unsigned.ipa"
 ditto -c -k --keepParent --norsrc "$tmp/Payload" "$tmp/$ipa"
 unzip -tq "$tmp/$ipa"
 mv "$tmp/$ipa" "build/$ipa"
 shasum -a 256 "build/$ipa"
 cmp www/campus.js "$app/public/campus.js"
-test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "0.24.0"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "0.24.1"

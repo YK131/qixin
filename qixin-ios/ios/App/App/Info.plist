@@ -26,8 +26,9 @@
 	<true/>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>栖心仅在使用期间按需查询当地天气。</string>
-	<key>NSMotionUsageDescription</key><string>仅在开启指南针时使用方向传感器辅助观赏朝晚霞。</string>
-<key>NSLocationWhenInUseUsageDescription</key>
+	<key>NSMotionUsageDescription</key>
+	<string>仅在开启指南针时使用方向传感器辅助观赏朝晚霞。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>仅在你点击定位时获取坐标，用于查询当地天气和日出日落。</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
@@ -75,5 +76,13 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>cn.qixin.campus.refresh</string>
+	</array>
 </dict>
 </plist>

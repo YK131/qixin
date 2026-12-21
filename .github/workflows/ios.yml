@@ -28,7 +28,7 @@ jobs:
           if-no-files-found: error
   publish-campus:
     needs: ipa
-    if: github.event_name == 'push' && github.event.head_commit.message == 'Release campus notices for iOS 0.24.0'
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Release campus notices for iOS 0.24.1'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -40,4 +40,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload ninept-sync-2026-12-20 Qixin-0.24.0-Campus-unsigned.ipa --repo YK131/qixin
+          gh release upload ninept-sync-2026-12-20 Qixin-0.24.1-Campus-unsigned.ipa --repo YK131/qixin

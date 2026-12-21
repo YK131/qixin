@@ -37,9 +37,19 @@ final class QixinCards: CAPPlugin, CAPBridgedPlugin {
     let identifier = "QixinCards"
     let jsName = "QixinCards"
     let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "campusAlerts", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "snapshot", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "timer", returnType: CAPPluginReturnPromise)
     ]
+
+    @objc func campusAlerts(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            do {
+                if let enabled = call.getBool("enabled") { try await CampusRefresh.configure(enabled) }
+                call.resolve(["enabled": CampusRefresh.enabled, "status": CampusRefresh.status])
+            } catch { call.reject(error.localizedDescription) }
+        }
+    }
 
     @objc func snapshot(_ call: CAPPluginCall) {
         guard let file = CardSummary.file else {
