@@ -1,0 +1,20 @@
+name: Attach verified campus APK
+on:
+  push:
+    branches: [codex/ios-glow-v2-ipa]
+    paths: [.github/workflows/campus-android.yml]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9d9f4364bda7e49df05d9f6130ed735915beb00d
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "21295611f5fe75d722b346da7666bb725ca837b038b91168f6e033fd85253d68  Qixin-Android-0.24.0-Campus.apk" | sha256sum -c -
+          gh release upload ninept-sync-2026-12-20 Qixin-Android-0.24.0-Campus.apk --repo YK131/qixin
