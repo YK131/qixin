@@ -143,3 +143,6 @@ javac -encoding UTF-8 --release 8 -cp "$ANDROID_JAR" -d build/widget-test \
   app/src/test/java/cn/qixin/sync/WidgetScheduleTest.java
 java -cp "build/widget-test:$ANDROID_JAR" cn.qixin.sync.WidgetScheduleTest
 ```
+
+### 0.24.0 校园通知
+在「工具 → 校园通知」按类别读取东南大学教务处文化素质教育、课外研学讲座、学业辅导讲座、SRTP/竞赛和教务信息，以及吴健雄学院通知公告。教务信息取最近三页，其他栏目取首页。按标题筛选，日期是官网发布日期。每个栏目缓存 15 分钟，可手动刷新，断网保留上次结果。仅展示公开信息，不读取个人教务数据或后台推送。评委 APK 使用 cn.qixin.sync.preview 和独立签名，可与原 cn.qixin.sync 并存。

@@ -276,6 +276,7 @@ final class ToolPages {
         pair(daily, "情境歌单", this::music, "吃什么转盘", this::wheel);
         pair(daily, "专注计时", this::focus, "情绪周报", this::report);
         pair(daily, "学院公告", this::news, "天气", this::weather);
+        app.button(daily, "校园通知 · 讲座 / 竞赛 / 选课 / 考试 / 学院", () -> campus(0,false), true);
         app.button(daily, "模拟定位", this::mockLocation, false);
         LinearLayout setup = app.card(app.page());
         app.title(setup, "数据与设置");
@@ -1012,6 +1013,35 @@ final class ToolPages {
             });
         }
         return true;
+    }
+
+    private void campus(int tab, boolean refresh) {
+        start("校园通知", "东南大学 · " + Campus.LABELS[tab]);
+        LinearLayout area = app.page();
+        LinearLayout panel = app.card(area);
+        LinearLayout line = panel;
+        for (int j=0;j<Campus.LABELS.length;j++) {
+            final int index=j;
+            if (j%3==0) line=app.row(panel);
+            app.button(line, Campus.LABELS[j], () -> campus(index,false), j==tab);
+        }
+        pair(panel, "刷新", () -> campus(tab,true), "官网栏目", () -> open(Campus.home(tab)));
+        TextView status=app.label(panel,"正在读取官网…",14,app.look.muted);
+        load(() -> Campus.load(preferences,tab,refresh), data -> {
+            if (!panel.isAttachedToWindow()) return;
+            JSONArray items=data.optJSONArray("items");
+            long at=data.optLong("time");
+            status.setText((data.optBoolean("failed")?"部分栏目未更新，可能包含缓存。":"")
+                +(at==Long.MAX_VALUE?"暂时无法连接官网":"抓取于 "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(at))));
+            if (items.length()==0) app.label(area,"暂未获取相关通知，请查看官网",15,app.look.muted);
+            for (int j=0;j<items.length();j++) {
+                JSONObject item=items.optJSONObject(j);
+                LinearLayout card=app.card(area);
+                app.label(card,item.optString("date")+"  ·  "+(tab==4?"吴健雄学院":"教务处"),13,app.look.muted);
+                app.label(card,item.optString("title"),16,app.look.ink);
+                app.button(card,"查看原文  ›",() -> open(item.optString("url")),false);
+            }
+        }, () -> status.setText("暂时无法读取，请查看官网"));
     }
 
     void news() {
