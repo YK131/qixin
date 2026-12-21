@@ -22,6 +22,11 @@ final class Campus {
             + key.replaceAll("[23]$","") + "/list" + key.replaceAll("[a-z]","") + ".htm";
     }
 
+    static int category(String key,String title) {
+        for(int tab=0;tab<GROUPS.length;tab++)
+            if(Arrays.asList(GROUPS[tab]).contains(key) && Pattern.compile(MATCH[tab]).matcher(title).find()) return tab;
+        return -1;
+    }
     static String home(int tab) { return source(GROUPS[tab][0]); }
 
     private static String match(String text,String regex) {
@@ -52,7 +57,7 @@ final class Campus {
         return result;
     }
 
-    private static JSONArray fetch(String key) throws Exception {
+    static JSONArray fetch(String key) throws Exception {
         HttpURLConnection c=(HttpURLConnection)URI.create(source(key)).toURL().openConnection();
         c.setConnectTimeout(5000);
         c.setReadTimeout(7000);

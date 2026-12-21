@@ -176,6 +176,7 @@ public final class MainActivity extends Activity {
             case "FOCUS": tools.focus(); break;
             case "GLOW": tools.glow(); break;
             case "WEATHER": tools.weather(); break;
+            case "CAMPUS": tools.campus(Math.max(0,Math.min(4,intent.getIntExtra("category",0))),true); break;
             case "NEWS": tools.news(); break;
             case "MOOD": tools.report(); break;
             case "INBOX": tools.inboxPage(); break;
@@ -238,6 +239,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if(requestCode==CampusJob.ID) CampusJob.configure(this,grantResults.length>0 && grantResults[0]==0);
         if(requestCode==WeatherCities.REQUEST) tools.cities.locate();
         if(requestCode==SevereWeather.ID) SevereWeather.enable(this,grantResults.length>0 && grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);
         if(requestCode==WeatherSession.ID) WeatherSession.permission(this,grantResults.length>0 && grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);

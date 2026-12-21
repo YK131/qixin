@@ -11,10 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9d9f4364bda7e49df05d9f6130ed735915beb00d
+          ref: 26b7d518f16f105a3e41c05ed526cdea5248edda
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "21295611f5fe75d722b346da7666bb725ca837b038b91168f6e033fd85253d68  Qixin-Android-0.24.0-Campus.apk" | sha256sum -c -
-          gh release upload ninept-sync-2026-12-20 Qixin-Android-0.24.0-Campus.apk --repo YK131/qixin
+          echo "105e438f3fc54ef3b4b64d69e9212f505d04c5e0e53430c5df2dd6403b586561  Qixin-Android-0.24.1-Campus.apk" | sha256sum -c -
+          gh release upload ninept-sync-2026-12-20 Qixin-Android-0.24.1-Campus.apk --repo YK131/qixin

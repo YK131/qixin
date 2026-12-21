@@ -1015,7 +1015,7 @@ final class ToolPages {
         return true;
     }
 
-    private void campus(int tab, boolean refresh) {
+    void campus(int tab, boolean refresh) {
         start("校园通知", "东南大学 · " + Campus.LABELS[tab]);
         LinearLayout area = app.page();
         LinearLayout panel = app.card(area);
@@ -1026,6 +1026,7 @@ final class ToolPages {
             app.button(line, Campus.LABELS[j], () -> campus(index,false), j==tab);
         }
         pair(panel, "刷新", () -> campus(tab,true), "官网栏目", () -> open(Campus.home(tab)));
+        CampusJob.controls(app,panel);
         TextView status=app.label(panel,"正在读取官网…",14,app.look.muted);
         load(() -> Campus.load(preferences,tab,refresh), data -> {
             if (!panel.isAttachedToWindow()) return;
